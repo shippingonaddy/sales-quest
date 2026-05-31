@@ -31,6 +31,7 @@ import { SettingsScreen } from "../components/SettingsScreen";
 
 import { XP_PER_LEVEL, API_ENDPOINT, SETTINGS_KEY, BONUS_KEY, DEFAULT_SETTINGS } from "../lib/constants";
 import { getLevelTitle } from "../lib/levels";
+import { formatCurrency } from "../lib/format";
 import { saveBonus } from "../lib/api-client";
 import { C, RGB, GLASS, hexToRgb } from "../lib/theme";
 
@@ -539,12 +540,12 @@ export default function SalesQuest() {
               <div className="col-span-2 flex items-center justify-between p-4" style={{ ...GLASS.cyan, minHeight: 82 }}>
                 <div>
                   <p className="text-[11px] font-medium uppercase tracking-widest mb-1" style={{ color: `rgba(${RGB.cyan}, 0.65)` }}>This month</p>
-                  <p className="text-2xl font-bold text-slate-50">${(revenue + monthBonusTotal).toFixed(0)}</p>
+                  <p className="text-2xl font-bold text-slate-50">{formatCurrency(revenue + monthBonusTotal)}</p>
                   <span className="text-[8px] uppercase tracking-wide px-1.5 py-0.5 rounded-full mt-1 inline-block" style={{ background: `rgba(${RGB.cyan}, 0.12)`, color: C.cyan }}>Commission</span>
                 </div>
                 <div className="text-right">
                   <p className="text-[11px] font-medium uppercase tracking-widest mb-1" style={{ color: `rgba(${RGB.cyan}, 0.6)` }}>Pay period</p>
-                  <p className="text-lg font-bold text-slate-50">${payPeriodRevenue.toFixed(0)}</p>
+                  <p className="text-lg font-bold text-slate-50">{formatCurrency(payPeriodRevenue)}</p>
                   <span className="text-[8px] uppercase tracking-wide px-1.5 py-0.5 rounded-full mt-1 inline-block" style={{ background: `rgba(${RGB.violet}, 0.15)`, color: C.violet }}>{payPeriod.label}</span>
                 </div>
               </div>
@@ -553,7 +554,7 @@ export default function SalesQuest() {
               <div className="p-3 flex flex-col justify-between" style={{ ...GLASS.pink, minHeight: 80 }}>
                 <p className="text-[11px] font-medium uppercase tracking-widest" style={{ color: `rgba(${RGB.pink}, 0.65)` }}>All-time</p>
                 <div>
-                  <p className="text-lg font-bold text-slate-50">${totalCommissionAllMonths.toFixed(0)}</p>
+                  <p className="text-lg font-bold text-slate-50">{formatCurrency(totalCommissionAllMonths)}</p>
                   <span className="text-[8px] uppercase tracking-wide px-1.5 py-0.5 rounded-full mt-1 inline-block" style={{ background: `rgba(${RGB.pink}, 0.12)`, color: C.pink }}>All months</span>
                 </div>
               </div>
@@ -562,7 +563,7 @@ export default function SalesQuest() {
               <div className="p-3 flex flex-col justify-between" style={{ ...GLASS.amber, minHeight: 80 }}>
                 <p className="text-[11px] font-medium uppercase tracking-widest" style={{ color: `rgba(${RGB.amber}, 0.65)` }}>Bonuses</p>
                 <div>
-                  <p className="text-lg font-bold text-slate-50">${monthBonusTotal.toFixed(0)}</p>
+                  <p className="text-lg font-bold text-slate-50">{formatCurrency(monthBonusTotal)}</p>
                   <span className="text-[8px] uppercase tracking-wide px-1.5 py-0.5 rounded-full mt-1 inline-block" style={{ background: `rgba(${RGB.amber}, 0.12)`, color: C.amber }}>This month</span>
                 </div>
               </div>
@@ -594,7 +595,7 @@ export default function SalesQuest() {
               {/* Total Down Collected */}
               <div className="col-span-2 flex items-center justify-between p-3" style={{ ...GLASS.green, minHeight: 52 }}>
                 <p className="text-[11px] font-medium uppercase tracking-widest" style={{ color: `rgba(${RGB.green}, 0.65)` }}>Total Down Collected</p>
-                <p className="text-lg font-bold text-slate-50">${state.sales.reduce((t, s) => t + (s.downPayment || 0), 0).toFixed(0)}</p>
+                <p className="text-lg font-bold text-slate-50">{formatCurrency(state.sales.reduce((t, s) => t + (s.downPayment || 0), 0))}</p>
               </div>
 
               {/* XP bar */}
@@ -630,7 +631,7 @@ export default function SalesQuest() {
                 <p className="text-[9px] uppercase tracking-wide mt-0.5" style={{ color: "rgba(167,139,250,0.55)" }}>{state.sales.length} sales</p>
               </div>
               <div className="text-right">
-                <p className="text-base font-bold" style={{ color: C.cyan }}>${revenue.toFixed(0)}</p>
+                <p className="text-base font-bold" style={{ color: C.cyan }}>{formatCurrency(revenue)}</p>
                 <p className="text-[9px] uppercase tracking-wide" style={{ color: `rgba(${RGB.cyan}, 0.45)` }}>Commission</p>
               </div>
             </div>
@@ -672,7 +673,7 @@ export default function SalesQuest() {
                       <p className="text-sm font-medium text-slate-100">{bonus.label}</p>
                       <p className="text-[9px] uppercase tracking-wide mt-0.5" style={{ color: `rgba(${RGB.amber}, 0.45)` }}>{bonus.date}</p>
                     </div>
-                    <p className="text-base font-bold" style={{ color: C.amber }}>${bonus.amount.toFixed(0)}</p>
+                    <p className="text-base font-bold" style={{ color: C.amber }}>{formatCurrency(bonus.amount)}</p>
                     {!isArchived && (
                       <button onClick={() => handleDeleteBonus(bonus.id)} className="ml-1"><X size={12} className="text-slate-600 hover:text-red-400 transition-colors" /></button>
                     )}

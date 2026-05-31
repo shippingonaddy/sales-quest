@@ -3,6 +3,7 @@ import { Pencil, X } from "lucide-react";
 import type { Sale, CommissionSettings } from "../types";
 import { getSaleCommission } from "../lib/commission";
 import { C, hexToRgb } from "../lib/theme";
+import { formatCurrency } from "../lib/format";
 
 interface SwipeSaleCardProps {
   sale: Sale;
@@ -72,7 +73,7 @@ export const SwipeSaleCard: FC<SwipeSaleCardProps> = ({ sale, onEdit, onDelete, 
           {sale.notes && <p className="text-[9px] text-slate-500 italic truncate mt-1">{sale.notes}</p>}
         </div>
         <div className="text-right flex-shrink-0">
-          <p className="text-base font-bold" style={{ color: amtColor }}>${commission.toFixed(0)}</p>
+          <p className="text-base font-bold" style={{ color: amtColor }}>{formatCurrency(commission)}</p>
           <p className="text-[8px] uppercase tracking-wide mt-0.5" style={{ color: "rgba(127,19,236,0.5)" }}>+{sale.split ? 25 : 50} XP</p>
         </div>
       </div>

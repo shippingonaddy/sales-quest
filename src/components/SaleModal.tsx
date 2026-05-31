@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { Sale, CommissionSettings } from "../types";
 import { getSaleCommission } from "../lib/commission";
 import { C } from "../lib/theme";
+import { formatCurrency } from "../lib/format";
 
 interface SaleModalProps {
   mode: "add" | "edit";
@@ -112,7 +113,7 @@ export const SaleModal: FC<SaleModalProps> = ({ mode, sale, initialData, isOpen,
           {/* Commission preview */}
           <div className="flex justify-between items-center p-3 rounded-lg" style={{ background: "rgba(0,242,255,0.05)", border: "1px solid rgba(0,242,255,0.2)" }}>
             <span className="text-xs text-slate-400 uppercase tracking-wide">Commission preview</span>
-            <span className="text-xl font-bold" style={{ color: C.cyan }}>${previewCommission.toFixed(0)}</span>
+            <span className="text-xl font-bold" style={{ color: C.cyan }}>{formatCurrency(previewCommission)}</span>
           </div>
 
           {/* Notes */}
