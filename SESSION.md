@@ -4,45 +4,34 @@
 ---
 
 ## Last Updated
-2026-05-31 — Full session complete. ui-redesign merged to main. 12 commits shipped. Live on production.
+2026-05-31 — PostHog analytics instrumentation, agent skills installed, custom domain added.
 
 ## Current Phase
-MVP Beta — stable, data-correct, fully deployed. Ready for beta testers.
+MVP Beta — stable, data-correct, fully deployed. PostHog live. Domain pending DNS propagation.
 
 ---
 
 ## Active Branch
-main — all ui-redesign commits merged via fast-forward. HEAD at ad594ea.
+main — HEAD at 0151ab1
 
-## Git Log — all commits this session (newest first)
+## Git Log — new commits this session (newest first)
 ```
-ad594ea feat: add thousands separators to all currency displays
-c4b7943 feat: add email change to account settings
-f5e3dff feat: add display name capture, profile editing, and sign out
-5bf8c50 fix: persist imported bonuses to Supabase on import
-307ea10 feat: promote total down collected to standalone green card
-0c4ecb9 feat: remove galactic sector tag and add dynamic level title progression
-3321cb5 feat: add pay period end date to settings and use explicit window in getPayPeriodRange
-deac39e fix: pay period revenue fetches across month boundary for biweekly periods
-04b9c39 fix: remove stale commissionSnapshot branch from server all-time total
-621b88d fix: down payment input visible on all commission plan types
-cd310a9 feat: add total down payment tracker
-db0ea6f fix: commission recalculates dynamically against current plan
+0151ab1 chore: redeploy to pick up VITE_POSTHOG_KEY env var
+87102c2 feat: add PostHog analytics instrumentation (amend — removed settings.local.json token)
+c872f2f feat: add PostHog analytics instrumentation (original — superseded by 87102c2)
+ad594ea feat: add thousands separators to all currency displays  ← previous session HEAD
 ```
 
 ## tsc Status
-- PASSING — zero errors on ad594ea (main)
+- PASSING — zero errors on 0151ab1 (main)
 
 ---
 
 ## Deployed State
-- Production (main @ ad594ea): https://sales-quest-app-ci4d.vercel.app — LIVE ✅
+- Production (main @ 0151ab1): https://sales-quest-app-ci4d.vercel.app — LIVE ✅
 - Backend: 401 ✅ — Edge Function operational, auth gate working
-- Smoke test: passed manually on Vercel preview before merge
-
-## ui-redesign Branch
-- Merged to main via fast-forward — no conflicts
-- Branch can be deleted or kept as future sandbox
+- PostHog: LIVE ✅ — VITE_POSTHOG_KEY set in Vercel (Preview + Production), deployed
+- Custom domain: salesquest.live — added to Vercel, DNS records added at Spaceship, awaiting propagation
 
 ---
 
@@ -58,10 +47,83 @@ Then grep SOLVED.md for the error.
 
 ---
 
-## MCP Servers
-- `@allpepper/memory-bank-mcp` — user scope, active
-- `refactor-ts` (`@stefan-nitu/mcp-refactor-typescript`) — user scope, active
-- `context7` — user scope, active (API key in ~/.zshrc as CTX7_API_KEY)
+## PostHog Analytics
+
+### Initialization
+- File: `src/main.tsx` lines 3–21
+- Reads `import.meta.env.VITE_POSTHOG_KEY` — guarded by `if (posthogKey)`, silently skips if missing
+- `api_host: 'https://us.i.posthog.com'`
+- `session_recording: { maskAllInputs: false }`
+- `capture_pageview: true`, `capture_pageleave: true`
+- Runs before `ReactDOM.createRoot`
+
+### User Identification
+- File: `src/App.tsx`
+- `posthog.identify(user.id, { email_domain: user.email.split('@')[1] })` — on getSession() resolve (line 22) and SIGNED_IN event (line 30)
+- `posthog.reset()` — on SIGNED_OUT event (line 33)
+- No full email, no name — PII-safe
+
+### Events (all 5)
+| Event | File | Line | Fires when |
+|---|---|---|---|
+| `magic_link_requested` | `src/App.tsx` | 120 | OTP email sent successfully |
+| `settings_configured` | `src/components/SettingsScreen.tsx` | 48 | Save Settings clicked |
+| `commission_structure_viewed` | `src/components/SettingsScreen.tsx` | 132 | Commission type button tapped |
+| `sale_logged` | `src/components/SaleModal.tsx` | 43 | New sale saved (add mode only) |
+| `sale_modal_abandoned` | `src/components/SaleModal.tsx` | 56 | X clicked after ≥1 field touched |
+
+### Dependencies
+- `posthog-js@1.376.5` — added to `dependencies` in `package.json`
+
+### Environment Variables
+- `VITE_POSTHOG_KEY` — frontend env var (VITE_ prefix), added to `.env.example`
+- Set in Vercel: Preview + Production, added 2026-05-31
+- Set locally in `.env` with `phc_yKjMG2NKYfJRF2rawoARFyE53N35MVLt58gdaoWJyghU`
+
+---
+
+## Custom Domain
+
+### salesquest.live
+- Added to Vercel project: `vercel domains add salesquest.live`
+- Added to Vercel project: `vercel domains add www.salesquest.live`
+- DNS records added at Spaceship:
+  - `A` / `@` / `76.76.21.21`
+  - `CNAME` / `www` / `cname.vercel-dns.com`
+- Status: awaiting DNS propagation (not yet verified as of session end)
+- Vercel will email when verified
+
+### Check domain status
+```bash
+vercel domains inspect salesquest.live
+```
+Expected when ready: green checkmarks on DNS verification.
+
+---
+
+## Agent Skills Installed
+Location: `.agents/skills/` (committed to repo, symlinked into `.claude/skills/`)
+
+| Skill | Source | Installs |
+|---|---|---|
+| `vercel-react-best-practices` | `vercel-labs/agent-skills` | 439.5K |
+| `supabase` | `supabase/agent-skills` | 97K |
+| `supabase-postgres-best-practices` | `supabase/agent-skills` | 199.9K |
+| `posthog-instrumentation` | `posthog/posthog-for-claude` | 1.1K |
+
+### skills-lock.json
+- Added to repo root — tracks installed skill versions
+
+---
+
+## MCP Servers (user scope, ~/.claude.json)
+- `posthog` — `npx -y @posthog/mcp`, `POSTHOG_PERSONAL_API_KEY` set (mcpphx_...)
+  - NOTE: requires full Claude Code restart to load. Tools: `mcp__posthog__*`
+- `allPepper-memory-bank` — `npx -y @allpepper/memory-bank-mcp@latest`, root `/Users/arturogodoy/Documents/memory-bank`
+- `refactor-ts` — `npx -y @stefan-nitu/mcp-refactor-typescript`
+- `context7` — `npx -y @upstash/context7-mcp`, `CONTEXT7_API_KEY` set
+- `sequential-thinking` — `npx -y @modelcontextprotocol/server-sequential-thinking`
+- `grepai` — `grepai mcp-serve`
 
 ---
 
@@ -93,13 +155,19 @@ export default handle(app)
 - URL: https://dswahknycqlvhredxqpy.supabase.co
 - Tables: monthly_data, bonuses, settings — all RLS confirmed
 - Email confirmation: DISABLED (must stay disabled)
-- Allowed redirect URLs includes: https://sales-quest-app-ci4d-*.vercel.app/** (wildcard for preview deployments)
+- Allowed redirect URLs includes: https://sales-quest-app-ci4d-*.vercel.app/**
 
 ### Vercel
 - Project ID: prj_4Yp003CmWmkzBZkAjxkgWCELaL5g
 - Repo: github.com/shippingonaddy/sales-quest → main → auto-deploys
-- Env vars: VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY
-- CLI: installed globally (vercel@54.6.1), authenticated as shippingonaddy, scope shippingonaddys-projects
+- Env vars in use: VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, VITE_POSTHOG_KEY
+- Dead env vars (Neon leftover, not used): DATABASE_URL, POSTGRES_*, PGHOST, SUPABASE_JWT_SECRET
+- CLI: vercel@54.6.1, authenticated as shippingonaddy, scope shippingonaddys-projects
+
+---
+
+## .gitignore — entries added this session
+- `.claude/settings.local.json` — contains hardcoded Vercel token in allowlist, must never be committed
 
 ---
 
@@ -107,25 +175,17 @@ export default handle(app)
 
 ### Calculation (fully dynamic — commissionSnapshot DEAD)
 - `getSaleCommission` in src/lib/commission.ts — always uses passed-in settings, no snapshot branch
-- Server all-time total handler: commissionSnapshot branch removed (04b9c39) — uses current settings for all historical sales
+- Server all-time total handler: uses current settings for all historical sales
 - commissionSnapshot field preserved on Sale type for backward compat but IGNORED everywhere
 
 ### Pay Period
-- `CommissionSettings.payPeriodEnd?: string` added (3321cb5)
-- `DEFAULT_SETTINGS.payPeriodEnd: ""` added
-- `getPayPeriodRange` logic:
-  - If payPeriodStart + payPeriodEnd both set → use as explicit window
-  - If only payPeriodStart → walk forward by period length (weekly=7d, biweekly=14d)
-  - If neither → calendar month fallback
-- Adjacent month fetched transparently when biweekly window crosses month boundary (deac39e)
-  - `adjacentMonthDataQuery` in SalesQuest.tsx fetches prior month data
-  - `payPeriodSales` merges state.sales + adjacent month sales before pay period filter
+- `CommissionSettings.payPeriodEnd?: string` added
+- `getPayPeriodRange`: explicit window if both start+end set, walk-forward if only start, calendar month fallback
+- Adjacent month fetched transparently when biweekly window crosses month boundary
 
 ### Down Payment
-- Input visible in SaleModal for ALL commission plan types (621b88d)
-- `Total Down Collected`: standalone col-span-2 GLASS.green card between Streak row and XP bar (307ea10)
-  - Calculates: `state.sales.reduce((t, s) => t + (s.downPayment || 0), 0)`
-  - Old inline text line inside Total Sales card: removed
+- Input visible in SaleModal for ALL commission plan types
+- `Total Down Collected`: standalone col-span-2 GLASS.green card
 
 ---
 
@@ -134,137 +194,72 @@ export default handle(app)
 ### Auth method
 - Magic link only — `supabase.auth.signInWithOtp({ email })`
 - No signUp call, no passwords anywhere
-- Supabase creates account on first OTP use automatically
 
-### Name capture (f5e3dff)
-- `NamePrompt` component in src/App.tsx
-- Shown after first login if `user_metadata.full_name` is absent
-- Calls `supabase.auth.updateUser({ data: { full_name: value } })` on confirm
-- Skipped entirely if full_name already exists
+### Name capture
+- `NamePrompt` in src/App.tsx — shown after first login if user_metadata.full_name absent
 - AppShell flow: no session → SignInOverlay | no full_name → NamePrompt | else → SalesQuest
 
-### Drawer display (f5e3dff)
-- Avatar: `(full_name[0] ?? email[0] ?? "A").toUpperCase()`
-- Display name: `full_name ?? email.split("@")[0] ?? "User"`
-- Subtext: `Level {level} · {xp} XP`
-
-### Settings Account section (f5e3dff + c4b7943)
-- Positioned at top of SettingsScreen, above Commission structure
-- Display name input: pre-filled from `initialDisplayName` prop, Save calls `supabase.auth.updateUser({ data: { full_name } })`
-- Email input: pre-filled from `initialEmail` prop, Update calls `supabase.auth.updateUser({ email })`
-  - Success toast: "Confirmation sent to your new email address"
-  - Error toast: Supabase error message
-- Sign out button: calls `supabase.auth.signOut()`, single tap, no confirmation
-  - Styled destructive: rgba(239,68,68,0.07) bg, red-400 text
-
-### SettingsScreen props
-- `initialDisplayName?: string` — passed as `user?.user_metadata?.full_name ?? ""`
-- `initialEmail?: string` — passed as `user?.email ?? ""`
-- `onToast?: (msg, type) => void` — passed as `showToast`
-
----
-
-## UI Changes
-
-### Header
-- "Galactic Sector 7-G" `<p>` tag: REMOVED (0c4ecb9)
-
-### Level progression (0c4ecb9)
-- src/lib/levels.ts — `getLevelTitle(level: number): string`
-- Table: 1=Recruit, 2=Cadet, 3=Pilot, 4=Navigator, 5=Ranger, 6=Specialist, 7=Voyager, 8=Commander, 9=Captain, 10=Admiral, 11=Ace, 12=Elite, 13=Veteran, 14=Legend, 15=Mythic, 16+=Galactic
-- XP bar renders: `Level {level} {getLevelTitle(level)} — {xp} XP`
-
-### Currency formatting (ad594ea)
-- src/lib/format.ts — `formatCurrency(value: number): string`
-  - `"$" + Math.round(value).toLocaleString("en-US")`
-- All 9 currency display sites updated: SalesQuest.tsx (7), SwipeSaleCard.tsx (1), SaleModal.tsx (1)
-- $12500 → $12,500 everywhere
+### Settings Account section
+- Display name + email + sign out at top of SettingsScreen
 
 ---
 
 ## Critical File State
 
+### src/main.tsx
+- PostHog init before ReactDOM.createRoot (lines 3–21)
+
 ### src/App.tsx
-- AuthProvider, NamePrompt, SignInOverlay, AppShell
-- NamePrompt: shown post-auth if full_name missing, calls updateUser on confirm
-- No Clerk references. No Railway references.
+- posthog import line 4
+- posthog.identify on session load + SIGNED_IN (lines 22, 30)
+- posthog.reset() on SIGNED_OUT (line 33)
+- magic_link_requested capture (line 120)
 
 ### src/pages/SalesQuest.tsx — 826 lines (extraction target, do not add logic)
-- Imports: getLevelTitle, formatCurrency, saveBonus all added this session
-- importData: loops imported.bonuses, calls saveBonus() for each → persists to Supabase (5bf8c50)
-- SettingsScreen call: passes initialDisplayName, initialEmail, onToast
-- Do NOT add logic here — Phase 3 extraction target
-
-### src/components/SettingsScreen.tsx
-- Account section at top: display name + email + sign out
-- supabase imported directly for auth operations
-- Props: settings, onSave, onboarding?, initialDisplayName?, initialEmail?, onToast?
 
 ### src/components/SaleModal.tsx
-- Down payment input always visible for all commission plan types
+- posthog import line 3
+- useRef touchedFields tracking
+- sale_logged on add mode save (line 43)
+- sale_modal_abandoned on close if fields touched (line 56)
+- handleClose() on X button (replaces direct onClose)
 
-### src/lib/levels.ts — NEW
-- getLevelTitle(level): string — 16-tier progression table
+### src/components/SettingsScreen.tsx
+- posthog import line 3
+- settings_configured in handleSave (line 48)
+- commission_structure_viewed on type button onClick (line 132)
 
-### src/lib/format.ts — NEW
-- formatCurrency(value): string — thousands separator, rounds to integer
-
-### server/api/sales-quest.ts
-- Routes: GET / (list_months, all_time_total, month data), POST / (save_bonus, delete_bonus, save_settings, save monthly data)
-- all_time_total: uses current settings, no commissionSnapshot branch
-- Routes defined at '/' — do not change paths
+### src/lib/levels.ts — getLevelTitle(level): string — 16-tier progression
+### src/lib/format.ts — formatCurrency(value): string — thousands separator
 
 ---
 
 ## Backup Tab Status
-- Export JSON: ✅ fully wired — fetches all months, downloads JSON
-- Import JSON (current month): ✅ wired — sales POST to server, bonuses loop saveBonus() to Supabase
-- Import JSON (archived months): ⚠️ deferred — server enforces current-month-only writes (403 on other months)
-- PDF Statement: ❌ stub — showToast("PDF export coming soon.") only, no implementation
+- Export JSON: ✅ fully wired
+- Import JSON (current month + bonuses to Supabase): ✅ fully wired
+- Import JSON (archived months): ⚠️ deferred
+- PDF Statement: ❌ stub only
 - Sync Status: ✅ read-only display
 
 ---
 
-## src/components/ (Phase 3 complete)
-- Background.tsx
-- ToastContainer.tsx
-- SwipeSaleCard.tsx — uses formatCurrency
-- AddBonusModal.tsx
-- SaleModal.tsx — down payment always visible, uses formatCurrency
-- SettingsScreen.tsx — Account section with display name, email, sign out
-
-## src/hooks/ (Phase 3 complete)
-- useToast.ts
-
-## src/lib/
-- api-client.ts — typed fetcher functions incl. saveBonus
-- commission.ts — fully dynamic, no commissionSnapshot
-- constants.ts — DEFAULT_SETTINGS includes payPeriodEnd: ""
-- date.ts — date utilities
-- format.ts — formatCurrency (NEW)
-- levels.ts — getLevelTitle (NEW)
-- react-query.ts — QueryClient singleton
-- session.ts — SessionContext, useSession
-- supabase.ts — Supabase client
-- theme.ts — color tokens, GLASS utilities
-
----
-
 ## Known Tech Debt (do not worsen)
-- alert() in 5 places — toast system exists, needs wiring
+- alert() in 5 places — toast system exists, not yet wired
 - glassCard / hexToRgb called inline in JSX — not memoized
-- dist/ committed to repo — Railway leftover, remove when safe
-- isLocalMode dead code — hardcoded false, never set
+- dist/ committed to repo — Railway leftover, safe to remove
+- isLocalMode dead code — hardcoded false, safe to delete
 - N+1 fetch: calculateTotalCommission fetches every month individually
 - Sequential load chain: list_months resolves before main data fetch
 - getPayPeriodRange uses new Date() directly — should use toUserTz()
-- Split halving in SettingsScreen: dead UI — hardcoded static checkmark, no toggle
+- Split halving in SettingsScreen: dead UI — hardcoded static checkmark
+- SUPABASE_JWT_SECRET in Vercel — unused dead config
+- Neon/Postgres env vars in Vercel — 36d old leftover, unused
 
 ---
 
 ## Deferred Work
-- PDF statement — showToast stub exists, no implementation
-- Multi-month bulk import — server enforces current-month-only, needs new endpoint
-- Role system — rep / dealer_principal role gates via Supabase RLS (not started)
-- Domain — salesquest.app or salesquest.io (not purchased)
+- PDF statement implementation
+- Multi-month bulk import — needs new server endpoint
+- Role system — rep / dealer_principal via Supabase RLS (not started)
+- salesquest.live DNS propagation — records added at Spaceship, awaiting Vercel verification email
 - Beta tester onboarding — app is stable and ready
