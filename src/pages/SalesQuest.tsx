@@ -783,7 +783,7 @@ export default function SalesQuest() {
         {/* ── SETTINGS SCREEN ── */}
         {screen === "settings" && (
           <div className="flex-1 mt-2">
-            <SettingsScreen settings={commissionSettings} onSave={handleSaveSettings} onboarding={showOnboarding} initialDisplayName={user?.user_metadata?.full_name ?? ""} onToast={showToast} />
+            <SettingsScreen settings={commissionSettings} onSave={handleSaveSettings} onboarding={showOnboarding} initialDisplayName={user?.user_metadata?.full_name ?? ""} initialEmail={user?.email ?? ""} onToast={showToast} />
           </div>
         )}
 

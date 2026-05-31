@@ -9,14 +9,17 @@ interface SettingsScreenProps {
   onSave: (s: CommissionSettings) => void;
   onboarding?: boolean;
   initialDisplayName?: string;
+  initialEmail?: string;
   onToast?: (msg: string, type: "success" | "error") => void;
 }
 
-export const SettingsScreen: FC<SettingsScreenProps> = ({ settings, onSave, onboarding, initialDisplayName = "", onToast }) => {
+export const SettingsScreen: FC<SettingsScreenProps> = ({ settings, onSave, onboarding, initialDisplayName = "", initialEmail = "", onToast }) => {
   const [local, setLocal] = useState<CommissionSettings>({ ...settings });
   const [saved, setSaved] = useState(false);
   const [displayName, setDisplayName] = useState(initialDisplayName);
   const [nameSaving, setNameSaving] = useState(false);
+  const [email, setEmail] = useState(initialEmail);
+  const [emailSaving, setEmailSaving] = useState(false);
 
   const handleSaveName = async () => {
     if (!displayName.trim()) return;
@@ -25,6 +28,15 @@ export const SettingsScreen: FC<SettingsScreenProps> = ({ settings, onSave, onbo
     setNameSaving(false);
     if (error) { onToast?.("Failed to save name.", "error"); return; }
     onToast?.("Name saved.", "success");
+  };
+
+  const handleUpdateEmail = async () => {
+    if (!email.trim()) return;
+    setEmailSaving(true);
+    const { error } = await supabase.auth.updateUser({ email: email.trim() });
+    setEmailSaving(false);
+    if (error) { onToast?.(error.message, "error"); return; }
+    onToast?.("Confirmation sent to your new email address", "success");
   };
 
   const handleSignOut = async () => {
@@ -71,6 +83,27 @@ export const SettingsScreen: FC<SettingsScreenProps> = ({ settings, onSave, onbo
               style={{ background: "rgba(127,19,236,0.2)", border: "1px solid rgba(127,19,236,0.4)" }}
             >
               {nameSaving ? "…" : "Save"}
+            </button>
+          </div>
+        </div>
+        <div>
+          <label className="text-[9px] text-slate-500 uppercase tracking-wide block mb-1">Email</label>
+          <div className="flex gap-2">
+            <input
+              type="email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className={inp + " flex-1"}
+              style={inpStyle}
+            />
+            <button
+              onClick={handleUpdateEmail}
+              disabled={emailSaving || !email.trim()}
+              className="px-4 rounded-lg text-sm font-medium text-slate-100 disabled:opacity-40"
+              style={{ background: "rgba(127,19,236,0.2)", border: "1px solid rgba(127,19,236,0.4)" }}
+            >
+              {emailSaving ? "…" : "Update"}
             </button>
           </div>
         </div>
