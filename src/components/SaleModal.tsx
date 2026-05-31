@@ -1,5 +1,6 @@
-import { useState, useEffect, type FC } from "react";
+import { useState, useEffect, useRef, type FC } from "react";
 import { X } from "lucide-react";
+import posthog from "posthog-js";
 import type { Sale, CommissionSettings } from "../types";
 import { getSaleCommission } from "../lib/commission";
 import { C } from "../lib/theme";
@@ -18,6 +19,7 @@ interface SaleModalProps {
 
 export const SaleModal: FC<SaleModalProps> = ({ mode, sale, initialData, isOpen, onClose, onSave, onDelete, settings }) => {
   const [formData, setFormData] = useState<Omit<Sale, "id">>(initialData);
+  const touchedFields = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (mode === "edit" && sale) {
@@ -25,16 +27,39 @@ export const SaleModal: FC<SaleModalProps> = ({ mode, sale, initialData, isOpen,
     } else {
       setFormData(initialData);
     }
+    // Reset touched tracking when modal opens/mode changes
+    touchedFields.current = new Set();
   }, [mode, sale, isOpen]);
 
   if (!isOpen) return null;
 
   const previewCommission = getSaleCommission({ ...formData, id: "" }, settings);
 
+  const trackField = (field: string) => { touchedFields.current.add(field); };
+
   const handleSave = () => {
     if (!formData.customer) return;
+    if (mode === "add") {
+      posthog.capture('sale_logged', {
+        deal_type: formData.split ? 'split' : 'full',
+        commission_preview: previewCommission,
+        has_vehicle_info: !!(formData.year || formData.make || formData.model),
+        has_notes: !!formData.notes,
+      })
+    }
     if (mode === "edit" && sale) onSave({ ...sale, ...formData });
     else onSave({ ...formData });
+  };
+
+  const handleClose = () => {
+    if (touchedFields.current.size > 0) {
+      posthog.capture('sale_modal_abandoned', {
+        mode,
+        fields_touched: touchedFields.current.size,
+        had_commission_preview: previewCommission > 0,
+      })
+    }
+    onClose();
   };
 
   const inp = "w-full h-12 px-4 rounded-lg text-slate-100 text-sm focus:outline-none transition-all placeholder-slate-500";
@@ -45,17 +70,17 @@ export const SaleModal: FC<SaleModalProps> = ({ mode, sale, initialData, isOpen,
       <div className="w-full sm:max-w-md rounded-t-2xl sm:rounded-xl overflow-hidden" style={{ background: "rgba(22,12,38,0.97)", border: "1px solid rgba(127,19,236,0.25)", maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
         <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: "rgba(127,19,236,0.2)" }}>
           <h3 className="text-lg font-bold text-white">{mode === "add" ? "Log a Sale" : "Edit Sale"}</h3>
-          <button onClick={onClose}><X size={20} className="text-slate-400" /></button>
+          <button onClick={handleClose}><X size={20} className="text-slate-400" /></button>
         </div>
 
         <div className="overflow-y-auto flex-1 px-5 py-4 space-y-4">
           <div>
             <label className="text-xs text-slate-400 uppercase tracking-wide block mb-1.5">Date</label>
-            <input type="date" value={formData.date} onChange={e => setFormData(p => ({ ...p, date: e.target.value }))} className={inp} style={inpStyle} />
+            <input type="date" value={formData.date} onChange={e => { trackField('date'); setFormData(p => ({ ...p, date: e.target.value })); }} className={inp} style={inpStyle} />
           </div>
           <div>
             <label className="text-xs text-slate-400 uppercase tracking-wide block mb-1.5">Customer name</label>
-            <input type="text" placeholder="Customer name" value={formData.customer} onChange={e => setFormData(p => ({ ...p, customer: e.target.value }))} className={inp} style={inpStyle} />
+            <input type="text" placeholder="Customer name" value={formData.customer} onChange={e => { trackField('customer'); setFormData(p => ({ ...p, customer: e.target.value })); }} className={inp} style={inpStyle} />
           </div>
 
           {/* Vehicle info */}
@@ -83,7 +108,7 @@ export const SaleModal: FC<SaleModalProps> = ({ mode, sale, initialData, isOpen,
           {/* Commission fields */}
           <div>
             <label className="text-xs text-slate-400 uppercase tracking-wide block mb-1.5">Down payment ($)</label>
-            <input type="number" placeholder="0.00" value={formData.downPayment || ""} onChange={e => setFormData(p => ({ ...p, downPayment: Number(e.target.value) }))} className={inp} style={inpStyle} />
+            <input type="number" placeholder="0.00" value={formData.downPayment || ""} onChange={e => { trackField('downPayment'); setFormData(p => ({ ...p, downPayment: Number(e.target.value) })); }} className={inp} style={inpStyle} />
           </div>
           {settings.type === "front_back_percent" && (
             <div className="grid grid-cols-2 gap-3">
@@ -105,7 +130,7 @@ export const SaleModal: FC<SaleModalProps> = ({ mode, sale, initialData, isOpen,
               <p className="text-xs text-slate-500">Auto-halves commission</p>
             </div>
             <label className="cursor-pointer relative inline-flex items-center">
-              <input type="checkbox" checked={formData.split} onChange={e => setFormData(p => ({ ...p, split: e.target.checked }))} className="sr-only peer" />
+              <input type="checkbox" checked={formData.split} onChange={e => { trackField('split'); setFormData(p => ({ ...p, split: e.target.checked })); }} className="sr-only peer" />
               <div className="w-10 h-5 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#7f13ec]" />
             </label>
           </div>
@@ -119,7 +144,7 @@ export const SaleModal: FC<SaleModalProps> = ({ mode, sale, initialData, isOpen,
           {/* Notes */}
           <div>
             <label className="text-xs text-slate-400 uppercase tracking-wide block mb-1.5">Notes</label>
-            <textarea placeholder="Deal notes..." value={formData.notes} onChange={e => setFormData(p => ({ ...p, notes: e.target.value }))} className="w-full px-4 py-3 rounded-lg text-slate-100 text-sm focus:outline-none resize-none placeholder-slate-500" style={inpStyle} rows={2} />
+            <textarea placeholder="Deal notes..." value={formData.notes} onChange={e => { trackField('notes'); setFormData(p => ({ ...p, notes: e.target.value })); }} className="w-full px-4 py-3 rounded-lg text-slate-100 text-sm focus:outline-none resize-none placeholder-slate-500" style={inpStyle} rows={2} />
           </div>
         </div>
 

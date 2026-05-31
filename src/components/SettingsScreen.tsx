@@ -1,5 +1,6 @@
 import { useState, type FC } from "react";
 import { Save } from "lucide-react";
+import posthog from "posthog-js";
 import type { CommissionSettings } from "../types";
 import { C } from "../lib/theme";
 import { supabase } from "../lib/supabase";
@@ -44,6 +45,10 @@ export const SettingsScreen: FC<SettingsScreenProps> = ({ settings, onSave, onbo
   };
 
   const handleSave = () => {
+    posthog.capture('settings_configured', {
+      commission_type: local.type,
+      is_onboarding: !!onboarding,
+    })
     onSave({ ...local, configured: true });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
@@ -124,7 +129,7 @@ export const SettingsScreen: FC<SettingsScreenProps> = ({ settings, onSave, onbo
 
       <p className={secLabel}>Commission structure</p>
       {structureTypes.map(t => (
-        <button key={t.value} onClick={() => setLocal(p => ({ ...p, type: t.value }))} className={`${row} w-full text-left`} style={{ ...rowStyle, borderColor: local.type === t.value ? "rgba(127,19,236,0.5)" : "rgba(127,19,236,0.12)", background: local.type === t.value ? "rgba(127,19,236,0.1)" : "#111020" }}>
+        <button key={t.value} onClick={() => { posthog.capture('commission_structure_viewed', { structure_type: t.value, previous_type: local.type }); setLocal(p => ({ ...p, type: t.value })); }} className={`${row} w-full text-left`} style={{ ...rowStyle, borderColor: local.type === t.value ? "rgba(127,19,236,0.5)" : "rgba(127,19,236,0.12)", background: local.type === t.value ? "rgba(127,19,236,0.1)" : "#111020" }}>
           <div>
             <p className="text-sm text-slate-100 font-medium">{t.label}</p>
             <p className="text-xs text-slate-500">{t.desc}</p>

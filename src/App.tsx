@@ -1,6 +1,7 @@
 import { useEffect, useState, type FC, type ReactNode } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
+import posthog from "posthog-js";
 import SalesQuest from "./pages/SalesQuest";
 import { queryClient } from "./lib/react-query";
 import { supabase } from "./lib/supabase";
@@ -16,11 +17,21 @@ const AuthProvider: FC<{ children: ReactNode }> = ({ children }) => {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
+      const user = data.session?.user
+      if (user?.email) {
+        posthog.identify(user.id, { email_domain: user.email.split('@')[1] })
+      }
       setSession(data.session);
       setLoading(false);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, s) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === 'SIGNED_IN' && s?.user?.email) {
+        posthog.identify(s.user.id, { email_domain: s.user.email.split('@')[1] })
+      }
+      if (event === 'SIGNED_OUT') {
+        posthog.reset()
+      }
       setSession(s);
     });
 
@@ -106,6 +117,7 @@ const SignInOverlay: FC = () => {
     if (err) {
       setError(err.message);
     } else {
+      posthog.capture('magic_link_requested', { email_domain: email.split('@')[1] })
       setSent(true);
     }
   };
