@@ -139,7 +139,7 @@ bunx tsc --noEmit    # Type check only — run after every change
 
 ```
 APP_PASSCODE=        # opens the app; never commit the value
-BLOB_STORE_ID=       # set by Vercel when the private store is connected
+BLOB_READ_WRITE_TOKEN= # set by Vercel when the private store is connected
 PORT=3001
 DATA_DIR=./data      # local only
 ```

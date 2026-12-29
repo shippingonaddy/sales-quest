@@ -4,6 +4,15 @@
 
 ---
 
+## [STORAGE] Every save refused once the ledger passes about 1 KB
+- **File:** `server/lib/repository.ts`
+- **Symptom:** Saves work for the first few deals, then always return 409 "Another device was saving"
+- **Cause:** Vercel compresses larger files and returns a weak ETag (`W/"..."`). `put` with `ifMatch` refuses weak tags
+- **Fix:** `versionTag()` strips the `W/` before the tag is used. The file store cannot show this bug; test on the real store
+- **Keywords:** blob, etag, ifMatch, 409, precondition failed, conflict, save
+
+---
+
 ## [RACE] React StrictMode Double-Save
 - **File:** Any component using useEffect to save data on mount
 - **Symptom:** Data saved twice in dev, race condition on write

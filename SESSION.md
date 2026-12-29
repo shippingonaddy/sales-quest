@@ -18,14 +18,14 @@ One salesperson, one passcode. It answers four questions: what was paid, what is
 - No accounts for now. One passcode, no hints anywhere in the app.
 - The GitHub repo is PUBLIC. The passcode lives in `APP_PASSCODE` only, never in code, docs or tests.
 
-## Not live yet
-Production still runs the old version, and its Supabase host no longer exists in DNS, so nobody can sign in to it. To go live:
-1. Create a PRIVATE Blob store and connect it to the `sales-quest-app-ci4d` project (sets `BLOB_STORE_ID`).
-2. Set `APP_PASSCODE` for Production and Preview.
-3. Deploy to a preview, sign in, save TWICE in a row, reload, then check that `sales-quest/ledger.json` and a file in `sales-quest/backups/` exist. The second save proves the ETag from `get()` works with `ifMatch`. If it says "Another device was saving", that is the place to look.
-4. Remove the dead env vars: Supabase, PostHog, Neon/Postgres.
+## Going live
+- Private Blob store `sales-quest-ledger` is connected to `sales-quest-app-ci4d` (sets `BLOB_READ_WRITE_TOKEN`).
+- Live records: `sales-quest/`. Previews save in `sales-quest-preview/`, so testing never touches real pay.
+- `APP_PASSCODE` must be set for Production and Preview. The owner types it into Vercel himself.
+- The old live site used Supabase, whose host no longer exists, so nobody could sign in to it.
+- Later: remove the dead env vars (Supabase, PostHog, Neon/Postgres).
 
-The Blob store code passes type checks but has only been run against the local file store. Step 3 is its first real test.
+Checked against the real store on 2026-12-29: first save, repeat saves, simultaneous saves, 66 deals, backup, delete everything. That run found the version-tag bug now in SOLVED.md.
 
 ## Rules the code review added (2026-12-29)
 - Each deal has a `rev`. A save from an old copy is refused, so a stale phone can't erase a payment or bring back a deleted deal.

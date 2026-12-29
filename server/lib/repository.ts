@@ -23,10 +23,27 @@ export class ConflictError extends Error {
 
 // ─── Vercel Blob (private store) ──────────────────────────────────────────────
 
-const LEDGER_PATH = "sales-quest/ledger.json";
-const BACKUP_PREFIX = "sales-quest/backups/";
+/**
+ * Previews share the store with the live site, so they save in their own folder.
+ * Anything not clearly a preview uses the live folder, so real records never move.
+ */
+export function storageFolder(environment: string | undefined): string {
+  return environment === "preview" ? "sales-quest-preview/" : "sales-quest/";
+}
+
+const FOLDER = storageFolder(process.env.VERCEL_ENV);
+const LEDGER_PATH = `${FOLDER}ledger.json`;
+const BACKUP_PREFIX = `${FOLDER}backups/`;
 const BACKUP_DAYS = 30;
 const JSON_TYPE = "application/json";
+
+/**
+ * Past about 1 KB the file arrives compressed and its version tag gains a "W/" mark.
+ * The storage API refuses a marked tag, which would block every later save.
+ */
+export function versionTag(etag: string): string {
+  return etag.replace(/^W\//, "");
+}
 
 export const blobStore: LedgerStore = {
   async read() {
@@ -34,7 +51,7 @@ export const blobStore: LedgerStore = {
     if (result === null) return { ledger: EMPTY_LEDGER, etag: null };
     if (result.statusCode !== 200) throw new Error(`Ledger read returned ${result.statusCode}`);
     const ledger = LedgerSchema.parse(await new Response(result.stream).json());
-    return { ledger, etag: result.blob.etag };
+    return { ledger, etag: versionTag(result.blob.etag) };
   },
 
   async write(ledger, etag) {
@@ -63,7 +80,7 @@ export const blobStore: LedgerStore = {
   },
 
   async clear() {
-    const { blobs } = await list({ prefix: "sales-quest/" });
+    const { blobs } = await list({ prefix: FOLDER });
     if (blobs.length > 0) await del(blobs.map((blob) => blob.pathname));
   },
 };

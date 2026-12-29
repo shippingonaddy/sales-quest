@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import app from "../server/api/sales-quest";
 import { createFileStore } from "../server/lib/file-store";
-import { ConflictError, setStore, type LedgerStore } from "../server/lib/repository";
+import { ConflictError, setStore, storageFolder, versionTag, type LedgerStore } from "../server/lib/repository";
 import type { DealInput, Ledger } from "../server/lib/types";
 
 process.env.APP_PASSCODE = "test-only-passcode";
@@ -156,5 +156,13 @@ describe("deals", () => {
     expect((await ledgerOf(await post("delete_deal", { id: "a" }, headers))).deals.map((d) => d.id)).toEqual(["b"]);
     expect((await ledgerOf(await post("delete_all", {}, headers))).deals).toEqual([]);
     expect((await store.read()).etag).toBeNull();
+  });
+  test("previews never share a folder with the live records", () => {
+    expect(storageFolder("preview")).toBe("sales-quest-preview/");
+    for (const live of ["production", "development", undefined]) expect(storageFolder(live)).toBe("sales-quest/");
+  });
+  test("a compressed file's version tag still works for the next save", () => {
+    expect(versionTag('W/"abc"')).toBe('"abc"');
+    expect(versionTag('"abc"')).toBe('"abc"');
   });
 });
