@@ -1,188 +1,110 @@
 import { Hono } from 'hono'
-import { cors } from 'hono/cors'
 import type { Context } from 'hono'
-import type { Sale, MonthlyData } from "../lib/types";
-import { MonthParamSchema, BonusSchema, SaveMonthlyDataSchema } from "../lib/types";
-import { authMiddleware, createSupabaseServerClient } from "../lib/auth";
+import { bodyLimit } from 'hono/body-limit'
+import type { ZodType, ZodTypeDef } from 'zod'
 import {
-  resolveTimezone, getCurrentMonth, formatDate,
-  getSettings, saveSettings,
-  getMonthData, upsertMonthData, listMonths,
-  getBonuses, saveBonus, deleteBonus,
-  getAllMonthSales, calculateStreak,
-} from "../lib/repository";
+  DeleteDealSchema, EMPTY_LEDGER, SaveDealsSchema, SettingsSchema, SignInSchema, type Ledger,
+} from '../lib/types'
+import {
+  callerKey, clearMisses, endSession, isLockedOut, passcodeMatches, recordMiss,
+  requireSession, startSession,
+} from '../lib/auth'
+import { clearLedger, ConflictError, readLedger, updateLedger } from '../lib/repository'
+import { applyDeals } from '../lib/record'
 
 const app = new Hono()
+const MAX_BODY_BYTES = 2 * 1024 * 1024
 
-app.use('/*', cors({
-  origin: process.env.FRONTEND_URL || '*',
-  allowMethods: ['GET', 'POST', 'OPTIONS'],
-  allowHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Timezone'],
-  credentials: true,
+class BadRequest extends Error {}
+
+// ─── Guards ───────────────────────────────────────────────────────────────────
+
+app.use('/*', async (c, next) => {
+  // Same site only. Browsers set this header themselves; pages cannot fake it.
+  if (c.req.header('Sec-Fetch-Site') === 'cross-site') {
+    return c.json({ success: false, error: 'Not allowed' }, 403)
+  }
+  await next()
+  c.header('Cache-Control', 'no-store')
+})
+
+app.use('/*', bodyLimit({
+  maxSize: MAX_BODY_BYTES,
+  onError: (c) => c.json({ success: false, error: 'That file is too big' }, 413),
 }))
 
-function extractToken(c: Context): string {
-  const h = c.req.raw.headers.get("authorization") || c.req.header("Authorization") || "";
-  return h.startsWith("Bearer ") ? h.substring(7) : h;
+app.onError((error, c) => {
+  if (error instanceof BadRequest) return c.json({ success: false, error: error.message }, 400)
+  if (error instanceof ConflictError) {
+    return c.json({ success: false, error: 'Another device was saving. Try again.' }, 409)
+  }
+  console.error(JSON.stringify({ level: 'error', message: error.message, context: c.req.query('action') ?? 'read' }))
+  return c.json({ success: false, error: 'The server had a problem. Nothing was changed.' }, 500)
+})
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+async function readBody<T>(c: Context, schema: ZodType<T, ZodTypeDef, unknown>): Promise<T> {
+  let body: unknown
+  try { body = await c.req.json() } catch { throw new BadRequest('That request could not be read') }
+  const result = schema.safeParse(body)
+  if (!result.success) throw new BadRequest(result.error.issues[0]?.message ?? 'Check the form')
+  return result.data
 }
 
-function getUserId(c: Context): string {
-  return (c as unknown as { get: (k: string) => string }).get("userId");
+const reply = (c: Context, data: Ledger): Response => c.json({ success: true, data })
+
+// ─── Actions ──────────────────────────────────────────────────────────────────
+
+async function signIn(c: Context): Promise<Response> {
+  const key = callerKey(c)
+  if (isLockedOut(key)) {
+    return c.json({ success: false, error: 'Too many tries. Wait 15 minutes.' }, 429)
+  }
+  const { passcode } = await readBody(c, SignInSchema)
+  if (!(await passcodeMatches(passcode))) {
+    recordMiss(key)
+    return c.json({ success: false, error: 'That didn’t work.' }, 401)
+  }
+  clearMisses(key)
+  await startSession(c)
+  return c.json({ success: true })
 }
 
-// ─── GET ──────────────────────────────────────────────────────────────────────
+async function change(c: Context, action: string | undefined): Promise<Response> {
+  const now = new Date().toISOString()
+  const day = now.slice(0, 10)
 
-app.get('/', async (c) => {
-  const authResult = await authMiddleware(c);
-  if (authResult) return authResult;
-
-  const userId = getUserId(c);
-  const client = createSupabaseServerClient(extractToken(c));
-  const tz = resolveTimezone(c.req.header('X-Timezone'));
-  const action = c.req.query("action");
-  const rawMonth = c.req.query("month");
-  const currentMonth = getCurrentMonth(tz);
-
-  let requestedMonth: string | undefined;
-  if (rawMonth) {
-    const v = MonthParamSchema.safeParse(rawMonth);
-    if (!v.success) return c.json({ success: false, error: "Invalid month format" }, 400);
-    requestedMonth = v.data;
+  if (action === 'save_deals') {
+    const { deals } = await readBody(c, SaveDealsSchema)
+    return reply(c, await updateLedger((ledger) => applyDeals(ledger, deals, now), day))
   }
-
-  if (action === "get_settings") {
-    const settings = await getSettings(client);
-    return c.json({ success: true, settings });
+  if (action === 'delete_deal') {
+    const { id } = await readBody(c, DeleteDealSchema)
+    return reply(c, await updateLedger(
+      (ledger) => ({ ...ledger, deals: ledger.deals.filter((deal) => deal.id !== id) }), day,
+    ))
   }
-
-  if (action === "get_bonuses") {
-    const bonusMonth = requestedMonth || currentMonth;
-    const bonuses = await getBonuses(client, bonusMonth);
-    return c.json({ success: true, bonuses, month: bonusMonth });
+  if (action === 'save_settings') {
+    const settings = await readBody(c, SettingsSchema)
+    return reply(c, await updateLedger((ledger) => ({ ...ledger, settings }), day))
   }
-
-  if (action === "list_months") {
-    const months = await listMonths(client, currentMonth);
-    return c.json({ success: true, months, currentMonth });
+  if (action === 'delete_all') {
+    await clearLedger()
+    return reply(c, EMPTY_LEDGER)
   }
+  return c.json({ success: false, error: 'This page is out of date. Refresh it.' }, 409)
+}
 
-  if (action === "all_time_total") {
-    const settingsData = await getSettings(client) ?? {};
+// ─── Routes ───────────────────────────────────────────────────────────────────
 
-    const computeCommission = (sale: Sale, cfg: Record<string, unknown>): number => {
-      let base = 0;
-      if (cfg.type === "flat")
-        base = (cfg.flatAmount as number) ?? 0;
-      else if (cfg.type === "flat_plus_down")
-        base = ((cfg.flatBase as number) ?? 0) + (sale.downPayment || 0) * (((cfg.downPercent as number) ?? 0) / 100);
-      else if (cfg.type === "front_back_percent")
-        base = (sale.frontGross || 0) * (((cfg.frontendPercent as number) ?? 0) / 100)
-             + (sale.backGross  || 0) * (((cfg.backendPercent  as number) ?? 0) / 100);
-      return sale.split ? base / 2 : base;
-    };
+app.get('/', requireSession, async (c) => reply(c, await readLedger()))
 
-    const allMonths = await getAllMonthSales(client);
-    const total = allMonths.reduce(
-      (sum, { sales }) => sum + sales.reduce((s, sale) => s + computeCommission(sale, settingsData), 0),
-      0
-    );
-    return c.json({ success: true, total });
-  }
-
-  // Default: load month data
-  const isArchived = !!(requestedMonth && requestedMonth !== currentMonth);
-  const month = requestedMonth || currentMonth;
-  const data = await getMonthData(client, month, tz);
-
-  if (!data) {
-    if (isArchived) return c.json({ success: false, error: "Month not found", currentMonth }, 404);
-    const emptyData: MonthlyData = {
-      schemaVersion: 1, month: currentMonth, sales: [],
-      lastActiveDate: formatDate(new Date(), tz), streak: 0, lastModifiedTime: Date.now(),
-    };
-    await upsertMonthData(client, userId, emptyData);
-    return c.json({ success: true, data: emptyData, isArchived: false, currentMonth });
-  }
-
-  if (!isArchived) data.streak = await calculateStreak(client, data, tz);
-  return c.json({ success: true, data, isArchived, currentMonth });
-});
-
-// ─── POST ─────────────────────────────────────────────────────────────────────
-
-app.post('/', async (c) => {
-  const authResult = await authMiddleware(c);
-  if (authResult) return authResult;
-
-  const userId = getUserId(c);
-  const client = createSupabaseServerClient(extractToken(c));
-  const tz = resolveTimezone(c.req.header('X-Timezone'));
-  const action = c.req.query("action");
-  const currentMonth = getCurrentMonth(tz);
-
-  if (action === "save_settings") {
-    let body: unknown;
-    try { body = await c.req.json(); } catch { return c.json({ success: false, error: "Invalid JSON body" }, 400); }
-    await saveSettings(client, userId, body);
-    return c.json({ success: true });
-  }
-
-  if (action === "save_bonus" || action === "delete_bonus") {
-    const rawMonth = c.req.query("month");
-    let bonusMonth = currentMonth;
-    if (rawMonth) {
-      const v = MonthParamSchema.safeParse(rawMonth);
-      if (!v.success) return c.json({ success: false, error: "Invalid month format" }, 400);
-      if (v.data !== currentMonth) return c.json({ success: false, error: "Cannot modify archived bonus months" }, 403);
-      bonusMonth = v.data;
-    }
-
-    let body: Record<string, unknown>;
-    try { body = await c.req.json(); } catch { return c.json({ success: false, error: "Invalid JSON body" }, 400); }
-
-    if (action === "save_bonus") {
-      const v = BonusSchema.safeParse(body);
-      if (!v.success) return c.json({ success: false, error: "Invalid bonus data", details: v.error.flatten() }, 400);
-      const bonuses = await saveBonus(client, userId, bonusMonth, v.data);
-      return c.json({ success: true, bonuses, month: bonusMonth });
-    }
-
-    if (!body.id || typeof body.id !== "string") return c.json({ success: false, error: "Missing bonus id" }, 400);
-    const bonuses = await deleteBonus(client, bonusMonth, body.id);
-    return c.json({ success: true, bonuses, month: bonusMonth });
-  }
-
-  // Default: save monthly data
-  const rawMonth = c.req.query("month");
-  if (rawMonth) {
-    const v = MonthParamSchema.safeParse(rawMonth);
-    if (!v.success) return c.json({ success: false, error: "Invalid month format" }, 400);
-    if (v.data !== currentMonth) return c.json({ success: false, error: "Cannot modify archived months" }, 403);
-  }
-
-  let body: unknown;
-  try { body = await c.req.json(); } catch { return c.json({ success: false, error: "Invalid JSON body" }, 400); }
-
-  const validation = SaveMonthlyDataSchema.safeParse(body);
-  if (!validation.success) return c.json({ success: false, error: "Validation failed", details: validation.error.flatten() }, 400);
-
-  const existing = await getMonthData(client, currentMonth, tz);
-  const serverTime = existing?.lastModifiedTime ?? 0;
-  const clientTime = validation.data.lastModifiedTime ?? 0;
-  if (serverTime > 0 && clientTime > 0 && serverTime > clientTime + 60000) {
-    return c.json({ success: false, error: "Data is out of sync. Please refresh.", serverTime, clientTime }, 409);
-  }
-
-  const data: MonthlyData = {
-    schemaVersion: 1, month: currentMonth,
-    sales: validation.data.sales,
-    lastActiveDate: formatDate(new Date(), tz),
-    lastModifiedTime: Date.now(),
-  };
-
-  data.streak = await calculateStreak(client, data, tz);
-  await upsertMonthData(client, userId, data);
-  return c.json({ success: true, data, isArchived: false, currentMonth });
-});
+app.post('/', async (c, next) => {
+  const action = c.req.query('action')
+  if (action === 'sign_in') return signIn(c)
+  if (action === 'sign_out') { endSession(c); return c.json({ success: true }) }
+  return next()
+}, requireSession, (c) => change(c, c.req.query('action')))
 
 export default app;

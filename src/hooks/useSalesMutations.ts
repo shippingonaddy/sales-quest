@@ -1,71 +1,22 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  saveMonthData,
-  saveSettings,
-  saveBonus,
-  deleteBonus,
-} from "../lib/api-client";
-import { queryKeys } from "./useSalesQueries";
-import type { CommissionSettings, Sale, Bonus } from "../types";
+import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
+import { ApiError, deleteAll, deleteDeal, saveDeals, saveSettings } from "../lib/api-client";
+import type { DealInput, Ledger, Settings } from "../types";
+import { LEDGER_KEY } from "./useSalesQueries";
 
-type AuthHeaders = () => Promise<HeadersInit>;
-
-// ─── Mutations ────────────────────────────────────────────────────────────────
-
-export interface SaveMonthVariables {
-  sales: Sale[];
-  lastModifiedTime?: number;
-}
-
-export function useSaveMonthMutation(getAuthHeaders: AuthHeaders) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ sales, lastModifiedTime }: SaveMonthVariables) =>
-      saveMonthData(getAuthHeaders, sales, lastModifiedTime),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.allTimeTotal });
+function useLedgerMutation<T>(send: (input: T) => Promise<Ledger>): UseMutationResult<Ledger, Error, T> {
+  const client = useQueryClient();
+  return useMutation<Ledger, Error, T>({
+    mutationFn: send,
+    // Stop a slower background refresh from putting the old copy back.
+    onMutate: async () => { await client.cancelQueries({ queryKey: LEDGER_KEY }); },
+    onSuccess: (ledger) => client.setQueryData(LEDGER_KEY, ledger),
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 401) client.invalidateQueries({ queryKey: LEDGER_KEY });
     },
   });
 }
 
-export function useSaveSettingsMutation(getAuthHeaders: AuthHeaders) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (settings: CommissionSettings) => saveSettings(getAuthHeaders, settings),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-    },
-  });
-}
-
-export interface SaveBonusVariables {
-  bonus: Bonus;
-}
-
-export function useSaveBonusMutation(getAuthHeaders: AuthHeaders, currentMonth: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ bonus }: SaveBonusVariables) =>
-      saveBonus(getAuthHeaders, bonus, currentMonth),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.bonuses(currentMonth) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.allTimeTotal });
-    },
-  });
-}
-
-export interface DeleteBonusVariables {
-  id: string;
-}
-
-export function useDeleteBonusMutation(getAuthHeaders: AuthHeaders, currentMonth: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id }: DeleteBonusVariables) =>
-      deleteBonus(getAuthHeaders, id, currentMonth),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.bonuses(currentMonth) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.allTimeTotal });
-    },
-  });
-}
+export const useSaveDeals = (): UseMutationResult<Ledger, Error, DealInput[]> => useLedgerMutation(saveDeals);
+export const useDeleteDeal = (): UseMutationResult<Ledger, Error, string> => useLedgerMutation(deleteDeal);
+export const useSaveSettings = (): UseMutationResult<Ledger, Error, Settings> => useLedgerMutation(saveSettings);
+export const useDeleteAll = (): UseMutationResult<Ledger, Error, void> => useLedgerMutation(() => deleteAll());

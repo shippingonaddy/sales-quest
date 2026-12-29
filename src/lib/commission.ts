@@ -1,69 +1,100 @@
-// ─── Commission engine ────────────────────────────────────────────────────────
-// Extracted from SalesQuest.tsx (Phase 0). Pure logic — no JSX, no side effects.
+// ─── Pay engine ───────────────────────────────────────────────────────────────
+// Pure logic. Works in whole cents so a statement always adds up to the penny.
 
-import type { Sale, CommissionSettings, CommissionSnapshot, GameState } from "../types";
-import { XP_PER_LEVEL } from "./constants";
+import type { Deal, DealInput, PayPlan, Settings } from "../types";
+import { formatMoney } from "./format";
 
-export const computeBase = (sale: Sale, cfg: { type: string; flatAmount: number; flatBase: number; downPercent: number; frontendPercent: number; backendPercent: number }): number => {
-  if (cfg.type === "flat") return cfg.flatAmount;
-  if (cfg.type === "flat_plus_down") return cfg.flatBase + (sale.downPayment || 0) * (cfg.downPercent / 100);
-  if (cfg.type === "front_back_percent") {
-    return (sale.frontGross || 0) * (cfg.frontendPercent / 100) + (sale.backGross || 0) * ((cfg.backendPercent || 0) / 100);
+export type PayStatus = "working" | "owed" | "short" | "paid" | "lost" | "skated";
+
+export interface Totals {
+  paidThisMonth: number;
+  owed: number;
+  short: number;
+  couldMake: number;
+}
+
+type Payable = Omit<DealInput, "id">;
+
+const cents = (dollars: number): number => Math.round(dollars * 100);
+const dollars = (amount: number): number => amount / 100;
+const sumCents = (values: number[]): number => values.reduce((total, v) => total + cents(v), 0);
+
+/** The plan in force on a day, so a new plan never rewrites older deals. */
+export function planOn(day: string, plans: PayPlan[]): PayPlan | null {
+  const ordered = [...plans].sort((a, b) => a.from.localeCompare(b.from));
+  return [...ordered].reverse().find((plan) => plan.from <= day) ?? ordered[0] ?? null;
+}
+
+function planCents(deal: Payable, plan: PayPlan): number {
+  if (plan.type === "flat") return cents(plan.flatAmount);
+  const raw = plan.type === "flat_plus_down"
+    ? cents(plan.flatBase) + (cents(deal.downPayment) * plan.downPercent) / 100
+    : (cents(deal.frontGross) * plan.frontendPercent + cents(deal.backGross) * plan.backendPercent) / 100;
+  return Math.max(raw, cents(plan.minimum), 0);
+}
+
+/** What the deal pays if it closes, whatever stage it is in now. */
+export function payIfClosed(deal: Payable, plans: PayPlan[]): number {
+  if (deal.expectedOverride !== null) return deal.expectedOverride;
+  const plan = planOn(deal.date, plans);
+  if (!plan || deal.kind === "extra") return 0;
+  // Tiny nudge so 0.5 cents always rounds up, not down, after percent math.
+  return dollars(Math.round(planCents(deal, plan) / (deal.split ? 2 : 1) + 1e-6));
+}
+
+export const paidSoFar = (deal: Payable): number => dollars(sumCents(deal.payments.map((p) => p.amount)));
+
+export function payStatus(deal: Payable, plans: PayPlan[]): PayStatus {
+  if (deal.stage !== "sold") return deal.stage;
+  if (deal.payments.length === 0) return "owed";
+  return cents(paidSoFar(deal)) < cents(payIfClosed(deal, plans)) ? "short" : "paid";
+}
+
+/** Still due on a sold deal. Zero for every other stage. */
+export function balanceDue(deal: Payable, plans: PayPlan[]): number {
+  if (deal.stage !== "sold") return 0;
+  return dollars(Math.max(0, cents(payIfClosed(deal, plans)) - cents(paidSoFar(deal))));
+}
+
+export function getTotals(deals: Deal[], plans: PayPlan[], today: string): Totals {
+  const month = today.slice(0, 7);
+  const dueWhen = (status: PayStatus): number => dollars(sumCents(
+    deals.filter((d) => payStatus(d, plans) === status).map((d) => balanceDue(d, plans)),
+  ));
+  return {
+    paidThisMonth: dollars(sumCents(
+      deals.flatMap((d) => d.payments).filter((p) => p.date.startsWith(month)).map((p) => p.amount),
+    )),
+    owed: dueWhen("owed"),
+    short: dueWhen("short"),
+    couldMake: dollars(sumCents(
+      deals.filter((d) => d.stage === "working").map((d) => payIfClosed(d, plans)),
+    )),
+  };
+}
+
+/** Says how the number was reached, in words a manager can check. */
+export function explainPay(deal: Payable, plans: PayPlan[]): string {
+  if (deal.kind === "extra") return "Bonus";
+  if (deal.expectedOverride !== null) return "Agreed amount";
+  const plan = planOn(deal.date, plans);
+  if (!plan) return "No pay plan yet";
+  const split = deal.split ? ", split in half" : "";
+  if (plan.type === "flat") return `${formatMoney(plan.flatAmount)} flat${split}`;
+  const usesMinimum = planCents(deal, { ...plan, minimum: 0 }) < cents(plan.minimum);
+  if (usesMinimum) return `${formatMoney(plan.minimum)} minimum${split}`;
+  if (plan.type === "flat_plus_down") {
+    return `${formatMoney(plan.flatBase)} + ${plan.downPercent}% of ${formatMoney(deal.downPayment)} down${split}`;
   }
-  return 0;
-};
+  const front = `${plan.frontendPercent}% of ${formatMoney(deal.frontGross)} front`;
+  const back = plan.backendPercent > 0 && deal.backGross !== 0 ? ` + ${plan.backendPercent}% of ${formatMoney(deal.backGross)} back` : "";
+  return `${front}${back}${split}`;
+}
 
-export const getSaleCommission = (sale: Sale, settings: CommissionSettings): number => {
-  const base = computeBase(sale, settings);
-  return sale.split ? base / 2 : base;
-};
+export const toInput = ({ loggedAt: _loggedAt, history: _history, ...input }: Deal): DealInput => input;
 
-export const calculateRevenue = (sales: Sale[], settings: CommissionSettings): number =>
-  sales.reduce((t, s) => t + getSaleCommission(s, settings), 0);
-
-export const createSnapshot = (s: CommissionSettings): CommissionSnapshot => ({
-  type: s.type, flatAmount: s.flatAmount, flatBase: s.flatBase,
-  downPercent: s.downPercent, frontendPercent: s.frontendPercent, backendPercent: s.backendPercent,
-});
-
-export const getPayPeriodRange = (settings: CommissionSettings): { start: string; end: string; label: string } => {
-  // Explicit window: both start and end set — use directly, no walking
-  if (settings.payPeriodStart && settings.payPeriodEnd) {
-    const fmt = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    const s = new Date(settings.payPeriodStart + "T00:00:00");
-    const e = new Date(settings.payPeriodEnd + "T00:00:00");
-    return { start: settings.payPeriodStart, end: settings.payPeriodEnd, label: `${fmt(s)} – ${fmt(e)}` };
-  }
-  // No start set — fall back to calendar month
-  if (!settings.payPeriodStart) {
-    const now = new Date();
-    const mStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-    const mEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    const mEndStr = `${mEnd.getFullYear()}-${String(mEnd.getMonth() + 1).padStart(2, "0")}-${String(mEnd.getDate()).padStart(2, "0")}`;
-    return { start: mStart, end: mEndStr, label: "This month" };
-  }
-  // Start set but no end — walk forward by period length
-  const periodDays = settings.payPeriodType === "weekly" ? 7 : 14;
-  const today = new Date();
-  let start = new Date(settings.payPeriodStart + "T00:00:00");
-  for (let i = 0; i < 100; i++) {
-    const end = new Date(start); end.setDate(end.getDate() + periodDays - 1);
-    if (end >= today) {
-      const toStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      const fmt = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      return { start: toStr(start), end: toStr(end), label: `${fmt(start)} – ${fmt(end)}` };
-    }
-    start.setDate(start.getDate() + periodDays);
-  }
-  return { start: settings.payPeriodStart, end: settings.payPeriodStart, label: "" };
-};
-
-export const calculateXP = (state: GameState): number => {
-  let xp = state.sales.reduce((t, s) => t + (s.split ? 25 : 50), 0);
-  xp += (state.streak || 0) * 25;
-  return xp;
-};
-
-export const getLevel = (xp: number): number => Math.floor(xp / XP_PER_LEVEL) + 1;
-export const getXPProgress = (xp: number): number => xp % XP_PER_LEVEL;
-export const getXPRemaining = (xp: number): number => XP_PER_LEVEL - (xp % XP_PER_LEVEL);
+/** Adds a plan, or replaces the one that starts the same day. */
+export function withPlan(settings: Settings | null, plan: PayPlan): PayPlan[] {
+  const others = (settings?.plans ?? []).filter((p) => p.from !== plan.from);
+  return [...others, plan].sort((a, b) => a.from.localeCompare(b.from));
+}

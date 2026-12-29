@@ -1,107 +1,53 @@
-// ─── Date utilities ───────────────────────────────────────────────────────────
-// Extracted from SalesQuest.tsx (Phase 0).
+// ─── Dates ────────────────────────────────────────────────────────────────────
+// Every date in the app is a plain "YYYY-MM-DD" day. toUserTz() is the one place
+// a moment in time becomes a day; everything else is day arithmetic in UTC, so
+// daylight saving and travel never move a deal.
 
-import type { Sale, GameState } from "../types";
+import type { Settings } from "../types";
 
-export const getLocalDateString = (): string => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+const DAY_MS = 86_400_000;
 
-export const getCurrentMonth = (): string => getLocalDateString().slice(0, 7);
+export function toUserTz(moment: Date = new Date(), timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(moment);
+  const pick = (type: string): string => parts.find((p) => p.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+}
 
-export const getEmptyState = (): GameState => ({
-  sales: [], lastActiveDate: getLocalDateString(),
-  streak: 0, lastModifiedTime: Date.now(),
-});
+const toMs = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 
-export const getYesterday = (): string => {
-  const d = new Date(); d.setDate(d.getDate() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+export const addDays = (day: string, count: number): string =>
+  new Date(toMs(day) + count * DAY_MS).toISOString().slice(0, 10);
 
-export const isWorkDay = (date: Date): boolean => {
-  const day = date.getDay();
-  return day !== 0 && day !== 3;
-};
+export const daysBetween = (from: string, to: string): number =>
+  Math.round((toMs(to) - toMs(from)) / DAY_MS);
 
-export const getPrevWorkDay = (date: Date): Date => {
-  const prev = new Date(date);
-  prev.setDate(prev.getDate() - 1);
-  while (!isWorkDay(prev)) prev.setDate(prev.getDate() - 1);
-  return prev;
-};
+const formatter = (options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
+  new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
 
-export const getLocalDateStringFromDate = (date: Date): string => {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
+const shortDay = formatter({ month: "short", day: "numeric" });
+const longDay = formatter({ month: "short", day: "numeric", year: "numeric" });
+const monthName = formatter({ month: "long" });
+const monthYear = formatter({ month: "long", year: "numeric" });
 
-export const calculateLocalStreakFromSales = (sales: Sale[], today = getLocalDateString()): number => {
-  const allDates = new Set(sales.map(sale => sale.date).filter(Boolean));
-  if (allDates.size === 0) return 0;
+export const formatDay = (day: string, today: string): string =>
+  (day.slice(0, 4) === today.slice(0, 4) ? shortDay : longDay).format(toMs(day));
 
-  let currentDay = new Date(`${today}T12:00:00`);
-  if (!allDates.has(today)) {
-    const previousWorkDay = getPrevWorkDay(currentDay);
-    const previousWorkDayStr = getLocalDateStringFromDate(previousWorkDay);
-    if (!allDates.has(previousWorkDayStr)) return 0;
-    currentDay = previousWorkDay;
+export const formatMonth = (month: string, today: string): string =>
+  (month.slice(0, 4) === today.slice(0, 4) ? monthName : monthYear).format(toMs(`${month.slice(0, 7)}-01`));
+
+export const formatMoment = (iso: string): string =>
+  new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+
+/** The last day of the most recent pay period that has already ended. */
+export function lastClosedPeriodEnd(settings: Settings, today: string): string {
+  const monthStart = `${today.slice(0, 7)}-01`;
+  if (settings.payPeriod === "monthly") return addDays(monthStart, -1);
+  if (settings.payPeriod === "semimonthly") {
+    return Number(today.slice(8)) >= 16 ? `${today.slice(0, 7)}-15` : addDays(monthStart, -1);
   }
-
-  let streak = 0;
-  let iterations = 0;
-  while (iterations < 365) {
-    iterations += 1;
-    const dayStr = getLocalDateStringFromDate(currentDay);
-    if (allDates.has(dayStr)) {
-      streak += 1;
-      currentDay = getPrevWorkDay(currentDay);
-    } else if (!isWorkDay(currentDay)) {
-      currentDay.setDate(currentDay.getDate() - 1);
-    } else {
-      break;
-    }
-  }
-
-  return streak;
-};
-
-export const buildLocalStateFromSales = (sales: Sale[]): GameState => {
-  const sortedSales = [...sales].sort((a, b) => a.date.localeCompare(b.date));
-  const lastActiveDate = sortedSales.length > 0
-    ? sortedSales[sortedSales.length - 1].date
-    : getLocalDateString();
-
-  return {
-    sales,
-    lastActiveDate,
-    streak: calculateLocalStreakFromSales(sales),
-    lastModifiedTime: Date.now(),
-  };
-};
-
-export const formatMonth = (month: string): string => {
-  if (!month) return "";
-  const [year, monthNum] = month.split("-");
-  const date = new Date(parseInt(year, 10), parseInt(monthNum, 10) - 1);
-  return date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
-};
-
-export const groupSalesByDate = (sales: Sale[]): { label: string; date: string; sales: Sale[] }[] => {
-  const today = getLocalDateString();
-  const yesterday = getYesterday();
-  const map = new Map<string, { label: string; date: string; sales: Sale[] }>();
-  [...sales]
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .forEach(sale => {
-      if (!map.has(sale.date)) {
-        let label: string;
-        if (sale.date === today) label = "Today";
-        else if (sale.date === yesterday) label = "Yesterday";
-        else { const d = new Date(sale.date + "T12:00:00"); label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); }
-        map.set(sale.date, { label, date: sale.date, sales: [] });
-      }
-      map.get(sale.date)!.sales.push(sale);
-    });
-  return Array.from(map.values());
-};
+  const length = settings.payPeriod === "weekly" ? 7 : 14;
+  const periods = Math.floor(daysBetween(settings.periodStart, today) / length);
+  return addDays(settings.periodStart, periods * length - 1);
+}

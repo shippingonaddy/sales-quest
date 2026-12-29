@@ -12,12 +12,12 @@
     "start": "NODE_ENV=production bun run server/index.ts"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.106.2",
+    "@fontsource/barlow": "^6.0.1",
+    "@fontsource/barlow-condensed": "^6.0.1",
     "@tanstack/react-query": "^5.95.2",
+    "@vercel/blob": "^3.0.1",
     "hono": "^4.6.14",
-    "jose": "^6.2.3",
     "lucide-react": "^0.468.0",
-    "posthog-js": "^1.376.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zod": "^3.24.1"
