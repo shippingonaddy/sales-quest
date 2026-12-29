@@ -3,14 +3,14 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { ZodType, ZodTypeDef } from 'zod'
 import {
-  DeleteDealSchema, EMPTY_LEDGER, SaveDealsSchema, SettingsSchema, SignInSchema, type Ledger,
+  DeleteDealSchema, EMPTY_LEDGER, ImportSchema, SaveDealsSchema, SettingsSchema, SignInSchema, type Ledger,
 } from '../lib/types'
 import {
   callerKey, clearMisses, endSession, isLockedOut, passcodeMatches, recordMiss,
   requireSession, startSession,
 } from '../lib/auth'
 import { clearLedger, ConflictError, readLedger, updateLedger } from '../lib/repository'
-import { applyDeals } from '../lib/record'
+import { applyDeals, saveEdits, StaleDealError } from '../lib/record'
 
 const app = new Hono()
 const MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -35,6 +35,7 @@ app.use('/*', bodyLimit({
 
 app.onError((error, c) => {
   if (error instanceof BadRequest) return c.json({ success: false, error: error.message }, 400)
+  if (error instanceof StaleDealError) return c.json({ success: false, error: error.message }, 409)
   if (error instanceof ConflictError) {
     return c.json({ success: false, error: 'Another device was saving. Try again.' }, 409)
   }
@@ -48,7 +49,13 @@ async function readBody<T>(c: Context, schema: ZodType<T, ZodTypeDef, unknown>):
   let body: unknown
   try { body = await c.req.json() } catch { throw new BadRequest('That request could not be read') }
   const result = schema.safeParse(body)
-  if (!result.success) throw new BadRequest(result.error.issues[0]?.message ?? 'Check the form')
+  if (!result.success) {
+    const issue = result.error.issues[0]
+    const message = issue?.message ?? 'Check the form'
+    const [list, index] = issue?.path ?? []
+    const isOneOfMany = list === 'deals' && typeof index === 'number' && (body as { deals: unknown[] }).deals.length > 1
+    throw new BadRequest(isOneOfMany ? `Deal ${index + 1}: ${message}` : message)
+  }
   return result.data
 }
 
@@ -61,9 +68,10 @@ async function signIn(c: Context): Promise<Response> {
   if (isLockedOut(key)) {
     return c.json({ success: false, error: 'Too many tries. Wait 15 minutes.' }, 429)
   }
+  // Counted before anything is awaited, so a burst of guesses cannot slip past.
+  recordMiss(key)
   const { passcode } = await readBody(c, SignInSchema)
   if (!(await passcodeMatches(passcode))) {
-    recordMiss(key)
     return c.json({ success: false, error: 'That didn’t work.' }, 401)
   }
   clearMisses(key)
@@ -77,7 +85,13 @@ async function change(c: Context, action: string | undefined): Promise<Response>
 
   if (action === 'save_deals') {
     const { deals } = await readBody(c, SaveDealsSchema)
-    return reply(c, await updateLedger((ledger) => applyDeals(ledger, deals, now), day))
+    return reply(c, await updateLedger((ledger) => saveEdits(ledger, deals, now), day))
+  }
+  if (action === 'import') {
+    const { deals, settings } = await readBody(c, ImportSchema)
+    return reply(c, await updateLedger(
+      (ledger) => ({ ...applyDeals(ledger, deals, now), settings: settings ?? ledger.settings }), day,
+    ))
   }
   if (action === 'delete_deal') {
     const { id } = await readBody(c, DeleteDealSchema)
@@ -98,7 +112,11 @@ async function change(c: Context, action: string | undefined): Promise<Response>
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
 
-app.get('/', requireSession, async (c) => reply(c, await readLedger()))
+// Using the app keeps it signed in; 30 days without a visit signs it out.
+app.get('/', requireSession, async (c) => {
+  await startSession(c)
+  return reply(c, await readLedger())
+})
 
 app.post('/', async (c, next) => {
   const action = c.req.query('action')

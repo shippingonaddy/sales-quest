@@ -1,9 +1,9 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import type { DealInput, Ledger, Settings } from "../types";
-import { planOn, withPlan } from "../lib/commission";
+import type { Ledger, PayPlan, Settings } from "../types";
+import { describePlan, planOn, withPlan } from "../lib/commission";
 import { formatDay } from "../lib/date";
 import { plural } from "../lib/format";
-import { markPaid, readBackup } from "../lib/import-backup";
+import { markPaid, readBackup, type Backup } from "../lib/import-backup";
 import { Choices, Field, FormError } from "./Fields";
 import { draftFrom, PlanFields, readDraft } from "./PlanFields";
 import { Sheet } from "./Sheet";
@@ -16,14 +16,51 @@ interface SettingsSheetProps {
   error: string | null;
   onClose: () => void;
   onSave: (settings: Settings) => void;
-  onImport: (deals: DealInput[]) => void;
+  onImport: (backup: Backup) => void;
   onDeleteAll: () => void;
   onSignOut: () => void;
 }
 
+type PlanProps = Pick<SettingsSheetProps, "settings" | "today" | "isSaving" | "onSave">;
+
 const CHANGES = [{ value: "new", label: "New plan" }, { value: "fix", label: "Fixing a mistake" }] as const;
 
-function PlanSection({ settings, today, isSaving, onSave }: Pick<SettingsSheetProps, "settings" | "today" | "isSaving" | "onSave">): JSX.Element {
+/** A new plan has to be the latest one, or it would quietly refigure older deals. */
+function startProblem(startsOn: string, plans: PayPlan[], today: string): string | null {
+  const latest = plans[plans.length - 1];
+  if (!latest || startsOn > latest.from) return null;
+  return `Your latest plan started ${formatDay(latest.from, today)}. Pick a later day, choose Fixing a mistake, or remove that plan first.`;
+}
+
+function PlanList({ settings, today, isSaving, onSave }: PlanProps): JSX.Element | null {
+  const [removing, setRemoving] = useState<string | null>(null);
+  if (settings.plans.length < 2) return null;
+  const remove = (from: string): void => {
+    if (removing !== from) { setRemoving(from); return; }
+    onSave({ ...settings, plans: settings.plans.filter((plan) => plan.from !== from) });
+  };
+  return (
+    <div className="section">
+      <h3>All plans</h3>
+      <ul>
+        {settings.plans.map((plan, index) => (
+          <li key={plan.from} className="plan-row">
+            <span><strong style={{ display: "block" }}>{index === 0 ? "First plan" : `From ${formatDay(plan.from, today)}`}</strong><span className="hint">{describePlan(plan)}</span></span>
+            {index > 0 && (
+              <button type="button" className="text-button" disabled={isSaving} onClick={() => remove(plan.from)}
+                aria-label={`Remove the plan from ${formatDay(plan.from, today)}`}>
+                {removing === plan.from ? "Remove for good" : "Remove"}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {removing && <p className="hint">Its deals go back to the plan before it.</p>}
+    </div>
+  );
+}
+
+function PlanSection({ settings, today, isSaving, onSave }: PlanProps): JSX.Element {
   const current = planOn(today, settings.plans);
   const [draft, setDraft] = useState(() => draftFrom(current, settings, today));
   const [change, setChange] = useState<"new" | "fix">("new");
@@ -36,8 +73,11 @@ function PlanSection({ settings, today, isSaving, onSave }: Pick<SettingsSheetPr
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (typeof read === "string") { setProblem(read); return; }
+    const isNew = planChanged && change === "new";
+    const badStart = isNew ? startProblem(startsOn, settings.plans, today) : null;
+    if (badStart) { setProblem(badStart); return; }
     setProblem(null);
-    const plan = planChanged && change === "new" ? { ...read, from: startsOn } : read;
+    const plan = isNew ? { ...read, from: startsOn } : read;
     onSave({ plans: withPlan(settings, plan), payPeriod: draft.payPeriod, periodStart: draft.periodStart });
   };
 
@@ -69,8 +109,9 @@ function download(ledger: Ledger, today: string): void {
 }
 
 function DataSection({ ledger, settings, today, isSaving, onImport, onDeleteAll }: Omit<SettingsSheetProps, "error" | "onClose" | "onSave" | "onSignOut">): JSX.Element {
-  const [found, setFound] = useState<{ deals: DealInput[]; isOld: boolean } | null>(null);
+  const [found, setFound] = useState<Backup | null>(null);
   const [alreadyPaid, setAlreadyPaid] = useState(true);
+  const [withPlans, setWithPlans] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
@@ -80,6 +121,12 @@ function DataSection({ ledger, settings, today, isSaving, onImport, onDeleteAll 
     try { setFound(readBackup(await file.text())); setProblem(null); }
     catch { setFound(null); setProblem("That isn’t a Sales Quest backup file."); }
   };
+
+  const bringIn = ({ deals, settings: saved, isOld }: Backup): void => onImport({
+    isOld,
+    deals: isOld && alreadyPaid ? markPaid(deals, settings.plans) : deals,
+    settings: withPlans ? saved : null,
+  });
 
   return (
     <div className="section stack">
@@ -92,15 +139,22 @@ function DataSection({ ledger, settings, today, isSaving, onImport, onDeleteAll 
       </div>
       {found && (
         <>
-          <p>Found {plural(found.deals.length, "deal")}. A deal you already have is replaced, and new ones get today’s logged time.</p>
+          <p>Found {plural(found.deals.length, "deal")}. A deal you already have is replaced, and new ones get today’s logged time. Keep the file: it holds the original times.</p>
           {found.isOld && (
             <label className="check">
               <input type="checkbox" checked={alreadyPaid} onChange={(e) => setAlreadyPaid(e.target.checked)} />
               These were already paid in full
             </label>
           )}
+          {found.isOld && alreadyPaid && <p className="hint">Old files don’t say what you were paid, so it’s filled in from your current pay plan.</p>}
+          {found.settings && (
+            <label className="check">
+              <input type="checkbox" checked={withPlans} onChange={(e) => setWithPlans(e.target.checked)} />
+              Use the pay plans in this file too
+            </label>
+          )}
           <button type="button" className="button wide" disabled={isSaving}
-            onClick={() => onImport(found.isOld && alreadyPaid ? markPaid(found.deals, settings.plans) : found.deals)}>
+            onClick={() => bringIn(found)}>
             Bring in {plural(found.deals.length, "deal")}
           </button>
         </>
@@ -115,14 +169,13 @@ function DataSection({ ledger, settings, today, isSaving, onImport, onDeleteAll 
 }
 
 export function SettingsSheet(props: SettingsSheetProps): JSX.Element {
-  const { settings, today, error, onClose, onSignOut } = props;
-  const older = [...settings.plans].slice(0, -1).length;
+  const { error, onClose, onSignOut } = props;
   return (
     <Sheet title="Settings" onClose={onClose}>
       <div className="stack">
         {error && <FormError>{error}</FormError>}
         <PlanSection {...props} />
-        {older > 0 && <p className="hint">{plural(older, "earlier plan")} still used for older deals. The latest starts {formatDay(settings.plans[settings.plans.length - 1]!.from, today)}.</p>}
+        <PlanList {...props} />
         <DataSection {...props} />
         <div className="section"><button type="button" className="button wide" onClick={onSignOut}>Sign out</button></div>
       </div>

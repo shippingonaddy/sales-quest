@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { balanceDue, explainPay, getTotals, payIfClosed, payStatus, planOn, withPlan } from "../src/lib/commission";
+import { balanceDue, explainPay, getTotals, payIfClosed, payStatus, planOn, withPaidTotal, withPlan } from "../src/lib/commission";
 import { addDays, lastClosedPeriodEnd, toUserTz } from "../src/lib/date";
 import { markPaid, readBackup } from "../src/lib/import-backup";
 import { shortReport } from "../src/lib/report";
@@ -11,7 +11,7 @@ const plan = (over: Partial<PayPlan> = {}): PayPlan => ({
   downPercent: 0, frontendPercent: 25, backendPercent: 5, minimum: 100, ...over,
 });
 const deal = (over: Partial<Deal> = {}): Deal => ({
-  id: "a", kind: "deal", stage: "sold", date: "2026-12-10", label: "JR", stockNumber: "A1", vehicle: "",
+  id: "a", rev: 1, kind: "deal", stage: "sold", date: "2026-12-10", label: "JR", stockNumber: "A1", vehicle: "",
   downPayment: 0, frontGross: 1400, backGross: 1000, split: false, expectedOverride: null, payments: [],
   notes: "", loggedAt: "2026-12-10T15:00:00.000Z", history: [], ...over,
 });
@@ -75,7 +75,34 @@ describe("owed, short and paid", () => {
     expect(text).toContain("Total short: $250");
   });
   test("explains a minimum", () =>
-    expect(explainPay(deal({ frontGross: 0, backGross: 0, split: true }), [plan()])).toBe("$100 minimum, split in half"));
+    expect(explainPay(deal({ frontGross: 40, backGross: 0, split: true }), [plan()])).toBe("$100 minimum, split in half"));
+});
+
+describe("nothing hides a shortage", () => {
+  const blank = deal({ frontGross: 0, backGross: 0 });
+  test("a sold deal with no gross is never paid, even at the minimum", () => {
+    expect(payStatus({ ...blank, payments: [{ amount: 100, date: "2026-12-20" }] }, [plan()])).toBe("blank");
+    expect(payIfClosed(blank, [plan()])).toBe(0);
+    expect(explainPay(blank, [plan()])).toBe("Add the front or back gross");
+  });
+  test("a true zero-gross deal can be entered as an agreed amount", () =>
+    expect(payStatus({ ...blank, expectedOverride: 100 }, [plan()])).toBe("owed"));
+  test("flat plans never need a gross", () =>
+    expect(payStatus(blank, [plan({ type: "flat", flatAmount: 200 })])).toBe("owed"));
+  test("working deals are priced on today's plan", () => {
+    const plans = [plan(), plan({ from: "2026-12-15", frontendPercent: 20 })];
+    expect(getTotals([deal({ stage: "working" })], plans, "2026-12-29").couldMake).toBe(330);
+  });
+});
+
+describe("correcting what was paid", () => {
+  const paid = [{ amount: 200, date: "2026-11-05" }, { amount: 150, date: "2026-11-20" }];
+  test("an increase adds only the difference today", () =>
+    expect(withPaidTotal(paid, 400, "2026-12-29")).toEqual([...paid, { amount: 50, date: "2026-12-29" }]));
+  test("a decrease comes off the latest payment and keeps the dates", () =>
+    expect(withPaidTotal(paid, 100.5, "2026-12-29")).toEqual([{ amount: 100.5, date: "2026-11-05" }, { amount: 0, date: "2026-11-20" }]));
+  test("a first entry of zero means missing from the check", () =>
+    expect(withPaidTotal([], 0, "2026-12-29")).toEqual([{ amount: 0, date: "2026-12-29" }]));
 });
 
 describe("dates", () => {
@@ -117,6 +144,15 @@ describe("old backups", () => {
     expect(isOld).toBe(true);
     expect(deals.map((d) => [d.label, d.vehicle, d.kind])).toEqual([["Sam", "2021 Kia", "deal"], ["Spiff", "", "extra"]]);
     expect(markPaid(deals, [plan()]).map((d) => d.payments[0]?.amount)).toEqual([250, 200]);
+  });
+  test("settled old deals stay settled when the plan is fixed later", () => {
+    const [settled] = markPaid(readBackup(old).deals, [plan()]);
+    expect(payStatus(settled!, [plan({ frontendPercent: 40 })])).toBe("paid");
+  });
+  test("a current backup brings its pay plans", () => {
+    const file = readBackup(JSON.stringify({ version: 1, deals: [deal()], settings: settings() }));
+    expect(file.settings?.plans).toHaveLength(1);
+    expect(file.deals[0]).not.toHaveProperty("history");
   });
   test("rejects a file with nothing in it", () => expect(() => readBackup("{}")).toThrow());
 });

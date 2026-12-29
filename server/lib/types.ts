@@ -47,6 +47,8 @@ export const HistoryEntrySchema = z.object({ at: z.string(), text: z.string() })
 /** What a client may send. Log time and history are always set by the server. */
 export const DealInputSchema = z.object({
   id: z.string().min(1).max(80),
+  /** The version this edit started from. 0 means a new deal. */
+  rev: z.number().int().min(0),
   kind: z.enum(["deal", "extra"]),
   stage: z.enum(["working", "sold", "lost", "skated"]),
   date: DateString,
@@ -63,6 +65,7 @@ export const DealInputSchema = z.object({
 });
 
 export const DealSchema = DealInputSchema.extend({
+  rev: z.number().int().min(1).default(1),
   // Already checked on the way in, so reading never fails on old text.
   label: z.string(),
   stockNumber: z.string(),
@@ -86,6 +89,8 @@ export const LedgerSchema = z.object({
 
 export const SignInSchema = z.object({ passcode: z.string().min(1).max(200) });
 export const SaveDealsSchema = z.object({ deals: z.array(DealInputSchema).min(1).max(1000) });
+/** A backup replaces deals it already knows, so versions are not compared. */
+export const ImportSchema = SaveDealsSchema.extend({ settings: SettingsSchema.nullable() });
 export const DeleteDealSchema = z.object({ id: z.string().min(1).max(80) });
 
 export type PayPlan = z.infer<typeof PayPlanSchema>;

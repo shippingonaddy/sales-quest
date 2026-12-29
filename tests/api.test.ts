@@ -17,7 +17,7 @@ beforeEach(() => { store = createFileStore(join(root, String(run++))); setStore(
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const deal = (over: Partial<DealInput> = {}): DealInput => ({
-  id: "a", kind: "deal", stage: "working", date: "2026-12-10", label: "JR", stockNumber: "", vehicle: "",
+  id: "a", rev: 0, kind: "deal", stage: "working", date: "2026-12-10", label: "JR", stockNumber: "", vehicle: "",
   downPayment: 0, frontGross: 0, backGross: 0, split: false, expectedOverride: null, payments: [], notes: "", ...over,
 });
 const post = (action: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> =>
@@ -48,6 +48,12 @@ describe("passcode", () => {
     for (let i = 0; i < 8; i++) await post("sign_in", { passcode: `no${i}` }, who);
     expect((await post("sign_in", { passcode: "test-only-passcode" }, who)).status).toBe(429);
   });
+  test("a burst of guesses cannot slip past the lock", async () => {
+    const burst = await Promise.all(Array.from({ length: 40 }, (_, i) =>
+      post("sign_in", { passcode: `burst${i}` }, { "x-real-ip": "burst" })));
+    expect(burst.filter((res) => res.status === 401)).toHaveLength(8);
+    expect(burst.filter((res) => res.status === 429)).toHaveLength(32);
+  });
   test("cookie is hidden from scripts and cannot be edited", async () => {
     const res = await post("sign_in", { passcode: "test-only-passcode" }, { "x-real-ip": "c" });
     expect(res.headers.get("set-cookie")).toMatch(/HttpOnly/);
@@ -72,7 +78,7 @@ describe("deals", () => {
     expect(first.loggedAt.startsWith("2001")).toBe(false);
     expect(first.history.map((h) => h.text)).toEqual(["Logged as Working"]);
 
-    const sold = deal({ stage: "sold", frontGross: 1200, payments: [{ amount: 0, date: "2026-12-20" }] });
+    const sold = deal({ rev: 1, stage: "sold", frontGross: 1200, payments: [{ amount: 0, date: "2026-12-20" }] });
     const second = (await ledgerOf(await post("save_deals", { deals: [sold] }, headers))).deals[0]!;
     expect(second.loggedAt).toBe(first.loggedAt);
     expect(second.history.map((h) => h.text)).toEqual([
@@ -98,6 +104,41 @@ describe("deals", () => {
     });
     const saved = await ledgerOf(await post("save_deals", { deals: [deal({ id: "laptop" })] }, headers));
     expect(saved.deals.map((d) => d.id).sort()).toEqual(["laptop", "phone"]);
+  });
+  test("a stale phone cannot erase a payment", async () => {
+    const headers = { cookie: await cookie() };
+    await post("save_deals", { deals: [deal({ stage: "sold", frontGross: 1000 })] }, headers);
+    const paid = deal({ rev: 1, stage: "sold", frontGross: 1000, payments: [{ amount: 150, date: "2026-12-20" }] });
+    expect((await post("save_deals", { deals: [paid] }, headers)).status).toBe(200);
+    const stale = await post("save_deals", { deals: [deal({ rev: 1, stage: "sold", frontGross: 1000, notes: "hi" }), deal({ id: "new" })] }, headers);
+    expect(stale.status).toBe(409);
+    const { deals } = (await store.read()).ledger;
+    expect(deals.map((d) => [d.id, d.payments.length])).toEqual([["a", 1]]);
+  });
+  test("a stale phone cannot bring back a deleted deal", async () => {
+    const headers = { cookie: await cookie() };
+    await post("save_deals", { deals: [deal()] }, headers);
+    await post("delete_deal", { id: "a" }, headers);
+    expect((await post("save_deals", { deals: [deal({ rev: 1 })] }, headers)).status).toBe(409);
+    expect((await store.read()).ledger.deals).toEqual([]);
+  });
+  test("trying again after a lost reply saves once", async () => {
+    const headers = { cookie: await cookie() };
+    await post("save_deals", { deals: [deal()] }, headers);
+    const again = await ledgerOf(await post("save_deals", { deals: [deal()] }, headers));
+    expect(again.deals).toHaveLength(1);
+    expect(again.deals[0]!.history).toHaveLength(1);
+  });
+  test("a backup restores deals and plans, and names the bad row", async () => {
+    const headers = { cookie: await cookie() };
+    const settings = {
+      plans: [{ from: "2026-01-01", type: "flat", flatAmount: 200, flatBase: 0, downPercent: 0, frontendPercent: 0, backendPercent: 0, minimum: 0 }],
+      payPeriod: "monthly", periodStart: "2026-01-01",
+    };
+    const good = await ledgerOf(await post("import", { deals: [deal({ rev: 7 })], settings }, headers));
+    expect([good.deals.length, good.settings?.plans[0]?.flatAmount]).toEqual([1, 200]);
+    const bad = await post("import", { deals: [deal(), deal({ id: "b", notes: "4111 1111 1111 1111" })], settings: null }, headers);
+    expect(((await bad.json()) as { error: string }).error).toStartWith("Deal 2: That looks like a card number");
   });
   test("a failed read never overwrites saved deals", async () => {
     const headers = { cookie: await cookie() };

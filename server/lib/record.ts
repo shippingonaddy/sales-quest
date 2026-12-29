@@ -2,6 +2,9 @@ import { formatDay } from "../../src/lib/date";
 import { formatMoney } from "../../src/lib/format";
 import type { Deal, DealInput, HistoryEntry, Ledger } from "./types";
 
+/** The deal was changed or deleted after this edit began. */
+export class StaleDealError extends Error {}
+
 // ─── Deal history ─────────────────────────────────────────────────────────────
 // The server writes the log time and every change, so the record of who was
 // working a customer first does not depend on the phone's clock.
@@ -49,13 +52,32 @@ export function describeChanges(before: DealInput, after: DealInput): string[] {
 function stamp(input: DealInput, existing: Deal | undefined, now: string): Deal {
   if (!existing) {
     const first = input.kind === "extra" ? "Bonus logged" : `Logged as ${STAGE_NAMES[input.stage]}`;
-    return { ...input, loggedAt: now, history: [{ at: now, text: first }] };
+    return { ...input, rev: 1, loggedAt: now, history: [{ at: now, text: first }] };
   }
   const added: HistoryEntry[] = describeChanges(existing, input).map((text) => ({ at: now, text }));
   const [first, ...rest] = [...existing.history, ...added];
   // Always keep the first entry: it is the claim on the customer.
   const history = first ? [first, ...rest.slice(-(MAX_HISTORY - 1))] : added;
-  return { ...input, loggedAt: existing.loggedAt, history };
+  return { ...input, rev: existing.rev + 1, loggedAt: existing.loggedAt, history };
+}
+
+function assertFresh(input: DealInput, existing: Deal | undefined): void {
+  if (!existing) {
+    if (input.rev > 0) throw new StaleDealError(`${input.label} was deleted on another device. Nothing was saved.`);
+    return;
+  }
+  // Sending the same new deal twice is a retry after a dropped reply, not a clash.
+  const isRetry = input.rev === 0 && describeChanges(existing, input).length === 0;
+  if (input.rev !== existing.rev && !isRetry) {
+    throw new StaleDealError(`${existing.label} was changed on another device. Close it, open it again, then make your change.`);
+  }
+}
+
+/** Saves edits. Refuses the whole batch if any deal moved on since it was opened. */
+export function saveEdits(ledger: Ledger, inputs: DealInput[], now: string): Ledger {
+  const saved = new Map(ledger.deals.map((deal) => [deal.id, deal]));
+  inputs.forEach((input) => assertFresh(input, saved.get(input.id)));
+  return applyDeals(ledger, inputs, now);
 }
 
 export function applyDeals(ledger: Ledger, inputs: DealInput[], now: string): Ledger {

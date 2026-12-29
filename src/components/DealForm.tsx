@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Deal, DealInput, PayPlan } from "../types";
-import { explainPay, paidSoFar, payIfClosed, planOn, toInput } from "../lib/commission";
+import { explainPay, ifClosedToday, paidSoFar, payIfClosed, planOn, toInput, withPaidTotal } from "../lib/commission";
 import { formatMoment } from "../lib/date";
 import { formatMoney } from "../lib/format";
 import { dealRecord } from "../lib/report";
@@ -27,7 +27,7 @@ const NEW_STAGES = [{ value: "working", label: "Working" }, { value: "sold", lab
 const ALL_STAGES = [...NEW_STAGES, { value: "lost", label: "Lost" }, { value: "skated", label: "Skated" }] as const;
 
 const newDeal = (today: string): DealInput => ({
-  id: crypto.randomUUID(), kind: "deal", stage: "working", date: today, label: "", stockNumber: "", vehicle: "",
+  id: crypto.randomUUID(), rev: 0, kind: "deal", stage: "working", date: today, label: "", stockNumber: "", vehicle: "",
   downPayment: 0, frontGross: 0, backGross: 0, split: false, expectedOverride: null, payments: [], notes: "",
 });
 
@@ -46,7 +46,7 @@ function applyMoney(form: DealInput, money: Record<MoneyKey, string>, today: str
     ...form,
     downPayment: amount("downPayment"), frontGross: amount("frontGross"), backGross: amount("backGross"),
     expectedOverride: money.agreed.trim() === "" ? null : amount("agreed"),
-    payments: !paidChanged ? form.payments : money.paid.trim() === "" ? [] : [{ amount: amount("paid"), date: today }],
+    payments: !paidChanged ? form.payments : money.paid.trim() === "" ? [] : withPaidTotal(form.payments, amount("paid"), today),
   };
 }
 
@@ -63,12 +63,14 @@ export function DealForm({ deal, plans, today, isSaving, error, onClose, onSave,
   });
 
   const current = applyMoney(form, money, today);
-  const planType = planOn(form.date, plans)?.type;
+  const priced = ifClosedToday(current, today);
+  const planType = planOn(priced.date, plans)?.type;
   const isExtra = form.kind === "extra";
 
   const changeStage = (stage: DealInput["stage"]): void => {
-    // Closing a deal you were working makes today the sold date.
-    set(stage === "sold" && deal?.stage === "working" ? { stage, date: today } : { stage });
+    // Closing an open deal makes today the sold date. Changing back restores the first contact.
+    const wasOpen = deal && deal.stage !== "sold";
+    set(wasOpen ? { stage, date: stage === "sold" ? today : deal.date } : { stage });
   };
 
   const submit = (event: FormEvent): void => {
@@ -115,9 +117,9 @@ export function DealForm({ deal, plans, today, isSaving, error, onClose, onSave,
         <div className="answer" aria-live="polite">
           <span>
             <strong style={{ display: "block" }}>{form.stage === "sold" ? "You should get" : "Pays if it closes"}</strong>
-            <span className="hint">{explainPay(current, plans)}</span>
+            <span className="hint">{explainPay(priced, plans)}</span>
           </span>
-          <span className="figure">{formatMoney(payIfClosed(current, plans))}</span>
+          <span className="figure">{formatMoney(payIfClosed(priced, plans))}</span>
         </div>
 
         {deal && form.stage === "sold" && (
@@ -127,7 +129,7 @@ export function DealForm({ deal, plans, today, isSaving, error, onClose, onSave,
         <details open={!isExtra && form.expectedOverride !== null}>
           <summary>{isExtra ? "Notes" : "Different pay agreed, or notes"}</summary>
           <div className="stack">
-            {!isExtra && <Field label="Agreed pay" hint="Your share, if it isn’t what the plan works out to." {...moneyField("agreed")} />}
+            {!isExtra && <Field label="Agreed pay" hint="Your share, if it isn’t what the plan works out to. Use this for a zero-gross deal too." {...moneyField("agreed")} />}
             <div className="field">
               <label htmlFor="deal-notes">Notes</label>
               <textarea id="deal-notes" className="input" maxLength={1000} value={form.notes} onChange={(e) => set({ notes: e.target.value })} />

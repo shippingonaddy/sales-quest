@@ -39,6 +39,8 @@ export function PayCheck({ deals, settings, today, isSaving, error, onClose, onS
     return [...owed, ...oldestFirst.filter((d) => payStatus(d, plans) === "short")];
   }, [deals, plans, through]);
 
+  const blanks = deals.filter((d) => payStatus(d, plans) === "blank" && d.date <= through);
+
   const answerFor = (deal: Deal): Answer => answers[deal.id]
     ?? { mark: payStatus(deal, plans) === "short" ? "later" : "paid", amount: String(balanceDue(deal, plans)) };
   const setAnswer = (deal: Deal, change: Partial<Answer>): void =>
@@ -79,8 +81,14 @@ export function PayCheck({ deals, settings, today, isSaving, error, onClose, onS
           <Field label="Deals sold through" type="date" required value={through} onChange={setThrough} />
           <Field label="Payday" type="date" required value={payday} onChange={setPayday} />
         </div>
-        <Field label="Commission on the check" sign="$" hint="Before taxes. Not the deposit amount." value={checkTotal} onChange={setCheckTotal} />
+        <Field label="Commission on the check" sign="$" required hint="Before taxes. Not the deposit amount." value={checkTotal} onChange={setCheckTotal} />
 
+        {blanks.length > 0 && (
+          <div className="result" data-copy="canary">
+            <strong style={{ display: "block" }}>Not counted: {blanks.map(dealName).join(", ")}</strong>
+            Add the gross first, or this check can look right when it isn’t.
+          </div>
+        )}
         {rows.length === 0 && <p className="mute">Nothing was due by then. Pick a later date, or log the deal first.</p>}
         {rows.length > 0 && (
           <>

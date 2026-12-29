@@ -1,4 +1,4 @@
-import type { DealInput, PayPlan } from "../types";
+import type { DealInput, PayPlan, Settings } from "../types";
 import { payIfClosed } from "./commission";
 
 // Reads both the current export and the files the old version made.
@@ -10,7 +10,7 @@ const list = (value: unknown): Loose[] => (Array.isArray(value) ? value.filter(i
 const text = (value: unknown, max: number): string => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const number = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 
-const blank = { stockNumber: "", vehicle: "", downPayment: 0, frontGross: 0, backGross: 0, split: false, notes: "" };
+const blank = { rev: 0, stockNumber: "", vehicle: "", downPayment: 0, frontGross: 0, backGross: 0, split: false, notes: "" };
 
 function fromOldSale(sale: Loose): DealInput {
   return {
@@ -35,21 +35,32 @@ function fromOldBonus(bonus: Loose): DealInput {
 function stripRecord(deal: Loose): DealInput {
   const { loggedAt: _loggedAt, history: _history, ...input } = deal;
   // The server checks every field before anything is saved.
-  return input as unknown as DealInput;
+  return { rev: 1, ...input } as unknown as DealInput;
 }
 
-export function readBackup(raw: string): { deals: DealInput[]; isOld: boolean } {
+export interface Backup { deals: DealInput[]; settings: Settings | null; isOld: boolean; }
+
+export function readBackup(raw: string): Backup {
   const file: unknown = JSON.parse(raw);
   if (!isObject(file)) throw new Error("Not a Sales Quest file");
-  if (Array.isArray(file.deals)) return { deals: list(file.deals).map(stripRecord), isOld: false };
+  if (Array.isArray(file.deals)) {
+    const deals = list(file.deals).map(stripRecord);
+    if (deals.length === 0) throw new Error("No deals in that file");
+    return { deals, settings: isObject(file.settings) ? file.settings as unknown as Settings : null, isOld: false };
+  }
 
   const months = isObject(file.months) ? Object.values(file.months).filter(isObject) : [];
   const sales = [...months.flatMap((m) => list(m.sales)), ...list(isObject(file.data) ? file.data.sales : file.sales)];
   const deals = [...sales.map(fromOldSale), ...list(file.bonuses).map(fromOldBonus)].filter((d) => d.id && d.date);
   if (deals.length === 0) throw new Error("No deals in that file");
-  return { deals, isOld: true };
+  return { deals, settings: null, isOld: true };
 }
 
-/** Marks sold deals as fully paid, for old records that never tracked pay. */
-export const markPaid = (deals: DealInput[], plans: PayPlan[]): DealInput[] =>
-  deals.map((deal) => ({ ...deal, payments: [{ amount: payIfClosed(deal, plans), date: deal.date }] }));
+/**
+ * Old files never recorded pay, so this fills it in from the current plan. The
+ * amount is locked, so a later plan fix can't turn a settled deal short.
+ */
+export const markPaid = (deals: DealInput[], plans: PayPlan[]): DealInput[] => deals.map((deal) => {
+  const amount = payIfClosed(deal, plans);
+  return { ...deal, expectedOverride: amount, payments: [{ amount, date: deal.date }] };
+});

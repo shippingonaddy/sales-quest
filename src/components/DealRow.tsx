@@ -1,17 +1,17 @@
 import { memo } from "react";
 import type { Deal, PayPlan } from "../types";
-import { balanceDue, paidSoFar, payIfClosed, payStatus, type PayStatus } from "../lib/commission";
+import { balanceDue, ifClosedToday, paidSoFar, payIfClosed, payStatus, type PayStatus } from "../lib/commission";
 import { daysBetween, formatDay } from "../lib/date";
 import { formatMoney, plural } from "../lib/format";
 
 interface DealRowProps { deal: Deal; plans: PayPlan[]; today: string; onOpen: (deal: Deal) => void; }
 
-const COPY: Partial<Record<PayStatus, "canary" | "pink">> = { owed: "canary", short: "pink" };
+const COPY: Partial<Record<PayStatus, "canary" | "pink">> = { blank: "canary", owed: "canary", short: "pink" };
 
 function describe(deal: Deal, plans: PayPlan[], today: string): { amount: number; tag: string } {
   const status = payStatus(deal, plans);
   const age = Math.max(0, daysBetween(deal.date, today));
-  const pay = payIfClosed(deal, plans);
+  const pay = payIfClosed(ifClosedToday(deal, today), plans);
   if (status === "lost") return { amount: pay, tag: "Lost" };
   if (status === "skated") return { amount: pay, tag: "Skated" };
   if (status === "paid") {

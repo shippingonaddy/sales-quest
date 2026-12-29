@@ -7,7 +7,7 @@ import { PayCheck } from "../components/PayCheck";
 import { ReportSheet } from "../components/ReportSheet";
 import { SettingsSheet } from "../components/SettingsSheet";
 import { ToastContainer } from "../components/ToastContainer";
-import { useDeleteAll, useDeleteDeal, useSaveDeals, useSaveSettings } from "../hooks/useSalesMutations";
+import { useDeleteAll, useDeleteDeal, useImport, useSaveDeals, useSaveSettings } from "../hooks/useSalesMutations";
 import { useToast } from "../hooks/useToast";
 import { getTotals, payStatus } from "../lib/commission";
 import { formatMonth, toUserTz } from "../lib/date";
@@ -45,7 +45,9 @@ function DealList({ ledger, settings, today, filter, onFilter, onOpen, onReport 
   const gone = ledger.deals.filter(isGone);
   const shown = ledger.deals.filter((deal) => {
     if (filter === "gone") return isGone(deal);
-    return filter ? payStatus(deal, plans) === filter : !isGone(deal);
+    if (!filter) return !isGone(deal);
+    const status = payStatus(deal, plans);
+    return status === filter || (filter === "owed" && status === "blank");
   });
   return (
     <section aria-label="Deals">
@@ -80,6 +82,7 @@ export default function Home({ ledger, onSignOut }: { ledger: Ledger; onSignOut:
   const deleteDeal = useDeleteDeal();
   const saveSettings = useSaveSettings();
   const deleteAll = useDeleteAll();
+  const importBackup = useImport();
 
   const today = toUserTz();
   const { deals, settings } = ledger;
@@ -87,10 +90,15 @@ export default function Home({ ledger, onSignOut }: { ledger: Ledger; onSignOut:
   const totals = useMemo(() => getTotals(deals, plans ?? [], today), [deals, plans, today]);
   const openDeal = useCallback((deal: Deal) => setOpen({ sheet: "deal", deal }), []);
 
-  const mutations = [saveDeals, deleteDeal, saveSettings, deleteAll];
+  const mutations = [saveDeals, deleteDeal, saveSettings, deleteAll, importBackup];
   const isSaving = mutations.some((m) => m.isPending);
   const error = mutations.find((m) => m.error)?.error?.message ?? null;
-  const openSheet = (next: Open): void => { mutations.forEach((m) => m.reset()); setOpen(next); };
+  // Leaving mid-save would hide a failure, so the sheet stays until there is an answer.
+  const openSheet = (next: Open): void => {
+    if (isSaving) return;
+    mutations.forEach((m) => m.reset());
+    setOpen(next);
+  };
   const finish = (message: string) => ({ onSuccess: () => { setOpen(null); show(message, "success"); } });
 
   const copy = async (text: string): Promise<void> => {
@@ -133,7 +141,7 @@ export default function Home({ ledger, onSignOut }: { ledger: Ledger; onSignOut:
       {open?.sheet === "settings" && (
         <SettingsSheet {...common} ledger={ledger} settings={settings} onSignOut={onSignOut}
           onSave={(next) => saveSettings.mutate(next, finish("Pay plan saved"))}
-          onImport={(next) => saveDeals.mutate(next, finish(`Brought in ${plural(next.length, "deal")}`))}
+          onImport={(next) => importBackup.mutate(next, finish(`Brought in ${plural(next.deals.length, "deal")}`))}
           onDeleteAll={() => deleteAll.mutate(undefined, finish("Everything deleted"))} />
       )}
       {open?.sheet === "report" && (
