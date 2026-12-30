@@ -75,7 +75,7 @@ export function PayCheck({ deals, settings, today, isSaving, error, onClose, onS
   };
 
   return (
-    <Sheet title="Check my pay" onClose={onClose}>
+    <Sheet title="Check your pay" onClose={onClose}>
       <form className="stack" onSubmit={submit}>
         <div className="pair">
           <Field label="Deals sold through" type="date" required value={through} onChange={setThrough} />

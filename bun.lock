@@ -5,8 +5,7 @@
     "": {
       "name": "sales-quest-app",
       "dependencies": {
-        "@fontsource/barlow": "^6.0.1",
-        "@fontsource/barlow-condensed": "^6.0.1",
+        "@fontsource/oxanium": "^6.0.1",
         "@tanstack/react-query": "^5.95.2",
         "@vercel/blob": "^3.0.1",
         "hono": "^4.6.14",
@@ -122,9 +121,7 @@
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.25.12", "", { "os": "win32", "cpu": "x64" }, "sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA=="],
 
-    "@fontsource/barlow": ["@fontsource/barlow@6.0.1", "", {}, "sha512-R2Ny0DEvXBv+xsdVCIC9AtH9ywYKYxKXc1pVtFNfv/3WfkMsWTIfS7sb1+qGaJYBxSDDvFv9dbnGw9361CJxXg=="],
-
-    "@fontsource/barlow-condensed": ["@fontsource/barlow-condensed@6.0.1", "", {}, "sha512-2eKw+wCV5bSfDEVaI2PRiNUD9Lyw3JaJgaINs9/wZ6QsEBUMx8If1WvwVH8SbFKqjVYEuuGNRnJiTsNQDeLAoA=="],
+    "@fontsource/oxanium": ["@fontsource/oxanium@6.0.1", "", {}, "sha512-SP5QDtPNMyJ1Pu5IkHPJKWcd47J7sZS9UPMxVzb1G82WP/nw30WZ9rXjPq1Bn16Mmr60YPqrU8Z9BCi66Sl2bA=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 

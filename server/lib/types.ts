@@ -75,10 +75,14 @@ export const DealSchema = DealInputSchema.extend({
   history: z.array(HistoryEntrySchema),
 });
 
+export const THEME_IDS = ["nebula", "calm", "daylight", "ember", "cash", "arcade", "gold"] as const;
+
 export const SettingsSchema = z.object({
   plans: z.array(PayPlanSchema).max(50),
   payPeriod: z.enum(["weekly", "biweekly", "semimonthly", "monthly"]),
   periodStart: DateString,
+  // Only looks. An unknown name falls back to the default and never blocks a read.
+  theme: z.enum(THEME_IDS).optional().catch(undefined),
 });
 
 export const LedgerSchema = z.object({
@@ -91,6 +95,7 @@ export const SignInSchema = z.object({ passcode: z.string().min(1).max(200) });
 export const SaveDealsSchema = z.object({ deals: z.array(DealInputSchema).min(1).max(1000) });
 /** A backup replaces deals it already knows, so versions are not compared. */
 export const ImportSchema = SaveDealsSchema.extend({ settings: SettingsSchema.nullable() });
+export const SaveThemeSchema = z.object({ theme: z.enum(THEME_IDS) });
 export const DeleteDealSchema = z.object({ id: z.string().min(1).max(80) });
 
 export type PayPlan = z.infer<typeof PayPlanSchema>;
@@ -99,6 +104,7 @@ export type HistoryEntry = z.infer<typeof HistoryEntrySchema>;
 export type DealInput = z.infer<typeof DealInputSchema>;
 export type Deal = z.infer<typeof DealSchema>;
 export type Settings = z.infer<typeof SettingsSchema>;
+export type ThemeId = (typeof THEME_IDS)[number];
 export type Ledger = z.infer<typeof LedgerSchema>;
 
 export const EMPTY_LEDGER: Ledger = { version: 1, deals: [], settings: null };

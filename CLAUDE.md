@@ -113,9 +113,12 @@ server/lib/file-store.ts      ← Ledger storage for local dev and tests
 server/lib/record.ts          ← Server-stamped deal history
 server/lib/types.ts           ← Zod schemas, the source of every type
 src/lib/commission.ts         ← All pay math, in whole cents
+src/lib/progress.ts           ← XP, streaks, badges and wins, worked out from the deals
+src/lib/levels.ts             ← Level curve and titles
+src/lib/theme.ts              ← Every color in the app; readability is tested
 src/lib/date.ts               ← toUserTz() and pay periods
 src/pages/                    ← Home, Setup, SignIn
-src/components/               ← Sheets, forms, four-square
+src/components/               ← Panels, sheets, forms, starfield
 tests/                        ← bun test tests
 ```
 

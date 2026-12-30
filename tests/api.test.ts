@@ -166,3 +166,24 @@ describe("deals", () => {
     expect(versionTag('"abc"')).toBe('"abc"');
   });
 });
+
+describe("theme", () => {
+  const plan = { from: "2000-01-01", type: "flat", flatAmount: 100, flatBase: 0, downPercent: 0, frontendPercent: 0, backendPercent: 0, minimum: 0 };
+  const saved = { plans: [plan], payPeriod: "monthly", periodStart: "2026-01-01" };
+  const send = async (action: string, body: unknown): Promise<Response> => post(action, body, { cookie: await cookie() });
+  const themeAfterSaving = async (settings: unknown): Promise<string | undefined> =>
+    (await ledgerOf(await send("save_settings", settings))).settings?.theme;
+
+  test("is remembered, and leaves the pay plan alone", async () => {
+    await send("save_settings", { ...saved, plans: [{ ...plan, flatAmount: 250 }] });
+    const { settings } = await ledgerOf(await send("save_theme", { theme: "ember" }));
+    expect([settings?.theme, settings?.plans[0]?.flatAmount]).toEqual(["ember", 250]);
+  });
+  test("cannot be saved before there is a pay plan", async () =>
+    expect((await ledgerOf(await send("save_theme", { theme: "calm" }))).settings).toBeNull());
+  test("only known themes are accepted", async () => expect((await send("save_theme", { theme: "nope" })).status).toBe(400));
+  test("needs the passcode", async () => expect((await post("save_theme", { theme: "calm" })).status).toBe(401));
+  test("settings saved before themes existed still load", async () => expect(await themeAfterSaving(saved)).toBeUndefined());
+  test("a theme that no longer exists never locks you out", async () =>
+    expect(await themeAfterSaving({ ...saved, theme: "retired" })).toBeUndefined());
+});

@@ -3,7 +3,7 @@
 // of the validation code ships to the browser.
 
 export type {
-  PayPlan, Payment, HistoryEntry, DealInput, Deal, Settings, Ledger,
+  PayPlan, Payment, HistoryEntry, DealInput, Deal, Settings, Ledger, ThemeId,
 } from "../../server/lib/types";
 
 export type ToastVariant = "success" | "error" | "info";

@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { ZodType, ZodTypeDef } from 'zod'
 import {
-  DeleteDealSchema, EMPTY_LEDGER, ImportSchema, SaveDealsSchema, SettingsSchema, SignInSchema, type Ledger,
+  DeleteDealSchema, EMPTY_LEDGER, ImportSchema, SaveDealsSchema, SaveThemeSchema, SettingsSchema, SignInSchema, type Ledger,
 } from '../lib/types'
 import {
   callerKey, clearMisses, endSession, isLockedOut, passcodeMatches, recordMiss,
@@ -102,6 +102,13 @@ async function change(c: Context, action: string | undefined): Promise<Response>
   if (action === 'save_settings') {
     const settings = await readBody(c, SettingsSchema)
     return reply(c, await updateLedger((ledger) => ({ ...ledger, settings }), day))
+  }
+  if (action === 'save_theme') {
+    // Only the theme is sent, so an old copy of the pay plan can never ride along.
+    const { theme } = await readBody(c, SaveThemeSchema)
+    return reply(c, await updateLedger(
+      (ledger) => ({ ...ledger, settings: ledger.settings && { ...ledger.settings, theme } }), day,
+    ))
   }
   if (action === 'delete_all') {
     await clearLedger()

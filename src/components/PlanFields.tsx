@@ -12,19 +12,22 @@ export interface PlanDraft {
 }
 
 const TYPES = [
-  { value: "front_back_percent", label: "Percent of front and back" },
-  { value: "flat", label: "Flat amount per deal" },
   { value: "flat_plus_down", label: "Flat plus percent of the down" },
+  { value: "flat", label: "Flat amount per deal" },
+  { value: "front_back_percent", label: "Percent of front and back" },
 ] as const;
 const PERIODS = [
   { value: "weekly", label: "Weekly" }, { value: "biweekly", label: "Every 2 weeks" },
   { value: "semimonthly", label: "15th and last day" }, { value: "monthly", label: "Monthly" },
 ] as const;
 
+// The plan on the landing page: $100 a deal plus 10% of the down.
+const STARTER: Partial<Record<AmountKey, number>> = { flatBase: 100, downPercent: 10 };
+
 export function draftFrom(plan: PayPlan | null, settings: Settings | null, today: string): PlanDraft {
   return {
-    type: plan?.type ?? "front_back_percent",
-    amounts: Object.fromEntries(AMOUNT_KEYS.map((key) => [key, moneyText(plan?.[key] ?? 0)])) as PlanDraft["amounts"],
+    type: plan?.type ?? "flat_plus_down",
+    amounts: Object.fromEntries(AMOUNT_KEYS.map((key) => [key, moneyText((plan ?? STARTER)[key] ?? 0)])) as PlanDraft["amounts"],
     payPeriod: settings?.payPeriod ?? "biweekly",
     periodStart: settings?.periodStart ?? today,
   };

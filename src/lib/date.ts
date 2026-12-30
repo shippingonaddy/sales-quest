@@ -23,6 +23,12 @@ export const addDays = (day: string, count: number): string =>
 export const daysBetween = (from: string, to: string): number =>
   Math.round((toMs(to) - toMs(from)) / DAY_MS);
 
+/** Sunday is 0. Day zero of the count, 1 January 1970, was a Thursday. */
+export const weekday = (day: string): number => (Math.round(toMs(day) / DAY_MS) % 7 + 11) % 7;
+
+/** The Monday that starts this day's week. */
+export const weekStart = (day: string): string => addDays(day, -((weekday(day) + 6) % 7));
+
 const formatter = (options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
   new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
 
@@ -36,6 +42,11 @@ export const formatDay = (day: string, today: string): string =>
 
 export const formatMonth = (month: string, today: string): string =>
   (month.slice(0, 4) === today.slice(0, 4) ? monthName : monthYear).format(toMs(`${month.slice(0, 7)}-01`));
+
+export function formatRecentDay(day: string, today: string): string {
+  if (day === today) return "Today";
+  return day === addDays(today, -1) ? "Yesterday" : formatDay(day, today);
+}
 
 export const formatMoment = (iso: string): string =>
   new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));

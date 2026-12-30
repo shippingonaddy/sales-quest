@@ -1,43 +1,41 @@
 import { memo } from "react";
 import type { Deal, PayPlan } from "../types";
-import { balanceDue, ifClosedToday, paidSoFar, payIfClosed, payStatus, type PayStatus } from "../lib/commission";
-import { daysBetween, formatDay } from "../lib/date";
+import { balanceDue, ifClosedToday, payIfClosed, payStatus } from "../lib/commission";
+import { daysBetween } from "../lib/date";
 import { formatMoney, plural } from "../lib/format";
+import { isSale, saleXp } from "../lib/progress";
 
 interface DealRowProps { deal: Deal; plans: PayPlan[]; today: string; onOpen: (deal: Deal) => void; }
 
-const COPY: Partial<Record<PayStatus, "canary" | "pink">> = { blank: "canary", owed: "canary", short: "pink" };
-
-function describe(deal: Deal, plans: PayPlan[], today: string): { amount: number; tag: string } {
+/** Money trouble outranks everything else on the row. */
+function noteFor(deal: Deal, plans: PayPlan[], today: string): { text: string; isAlert?: boolean } {
   const status = payStatus(deal, plans);
-  const age = Math.max(0, daysBetween(deal.date, today));
-  const pay = payIfClosed(ifClosedToday(deal, today), plans);
-  if (status === "lost") return { amount: pay, tag: "Lost" };
-  if (status === "skated") return { amount: pay, tag: "Skated" };
-  if (status === "paid") {
-    const last = deal.payments[deal.payments.length - 1];
-    return { amount: paidSoFar(deal), tag: last ? `Paid ${formatDay(last.date, today)}` : "Paid" };
+  if (status === "short") return { text: `Short ${formatMoney(balanceDue(deal, plans))}`, isAlert: true };
+  if (status === "blank") return { text: "Add the gross", isAlert: true };
+  if (status === "lost") return { text: "Lost" };
+  if (status === "skated") return { text: "Skated", isAlert: true };
+  if (status === "working") {
+    const age = Math.max(0, daysBetween(deal.date, today));
+    return { text: age === 0 ? "Working since today" : `Working ${plural(age, "day")}` };
   }
-  if (status === "short") return { amount: balanceDue(deal, plans), tag: "Short" };
-  if (pay === 0) return { amount: 0, tag: "Add the numbers" };
-  if (status === "working") return { amount: pay, tag: age === 0 ? "New today" : `Working ${plural(age, "day")}` };
-  return { amount: pay, tag: age === 0 ? "Owed" : `Owed ${plural(age, "day")}` };
+  return { text: isSale(deal) ? `+${saleXp(deal.split)} XP` : "" };
 }
 
 export const DealRow = memo(function DealRow({ deal, plans, today, onOpen }: DealRowProps): JSX.Element {
-  const { amount, tag } = describe(deal, plans, today);
-  const detail = [deal.vehicle, deal.stockNumber && `Stock ${deal.stockNumber}`, deal.split && "Split", deal.kind === "extra" && "Bonus"]
-    .filter(Boolean).join(", ");
+  const note = noteFor(deal, plans, today);
+  const type = deal.kind === "extra" ? "Bonus" : deal.split ? "Split" : "Full";
+  const tone = deal.stage !== "sold" ? "mute" : deal.kind === "extra" ? "streak" : deal.split ? "sales" : "pay";
+  const detail = [deal.vehicle, deal.stockNumber && `Stock ${deal.stockNumber}`].filter(Boolean).join(", ");
   return (
     <li>
-      <button type="button" className="deal" onClick={() => onOpen(deal)}>
-        <span>
-          <span className="deal-name" style={{ display: "block" }}>{deal.label}</span>
-          <span className="deal-detail" style={{ display: "block" }}>{detail || formatDay(deal.date, today)}</span>
+      <button type="button" className="deal" data-tone={tone} onClick={() => onOpen(deal)}>
+        <span className="deal-who">
+          <span className="deal-name">{deal.label}</span>
+          <span className="deal-detail"><span className="pill">{type}</span>{detail}</span>
         </span>
         <span className="deal-money">
-          <span className="figure deal-figure" style={{ display: "block" }}>{formatMoney(amount)}</span>
-          <span className="tag" data-copy={COPY[payStatus(deal, plans)]}>{tag}</span>
+          <span className="figure deal-figure">{formatMoney(payIfClosed(ifClosedToday(deal, today), plans))}</span>
+          <span className={note.isAlert ? "deal-note alert" : "deal-note"}>{note.text}</span>
         </span>
       </button>
     </li>

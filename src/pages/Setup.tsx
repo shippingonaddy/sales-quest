@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { FormError } from "../components/Fields";
 import { draftFrom, PlanFields, readDraft } from "../components/PlanFields";
+import { Wordmark } from "../components/Wordmark";
 import type { Settings } from "../types";
 
 // The first plan covers every deal, however old.
@@ -21,16 +22,16 @@ export function Setup({ today, isSaving, error, onSave }: SetupProps): JSX.Eleme
   };
 
   return (
-    <main className="page">
-      <div className="topbar"><span className="wordmark">Sales Quest</span></div>
-      <form className="empty stack" onSubmit={submit}>
+    <main className="page narrow">
+      <div className="topbar"><Wordmark /></div>
+      <form className="panel card stack" data-tone="link" onSubmit={submit}>
         <div>
-          <h1 style={{ fontSize: "1.5rem" }}>Set your pay plan</h1>
-          <p className="mute">Every deal is checked against this.</p>
+          <h2>Set your pay plan</h2>
+          <p className="mute">Set it once. Every sale is worked out from this.</p>
         </div>
         <PlanFields draft={draft} onChange={setDraft} />
         {(problem ?? error) && <FormError>{problem ?? error}</FormError>}
-        <button type="submit" className="button solid wide" disabled={isSaving}>{isSaving ? "Saving" : "Save pay plan"}</button>
+        <button type="submit" className="button solid wide" disabled={isSaving}>{isSaving ? "Saving" : "Start"}</button>
       </form>
     </main>
   );

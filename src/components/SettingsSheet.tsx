@@ -78,7 +78,7 @@ function PlanSection({ settings, today, isSaving, onSave }: PlanProps): JSX.Elem
     if (badStart) { setProblem(badStart); return; }
     setProblem(null);
     const plan = isNew ? { ...read, from: startsOn } : read;
-    onSave({ plans: withPlan(settings, plan), payPeriod: draft.payPeriod, periodStart: draft.periodStart });
+    onSave({ ...settings, plans: withPlan(settings, plan), payPeriod: draft.payPeriod, periodStart: draft.periodStart });
   };
 
   return (
@@ -125,7 +125,8 @@ function DataSection({ ledger, settings, today, isSaving, onImport, onDeleteAll 
   const bringIn = ({ deals, settings: saved, isOld }: Backup): void => onImport({
     isOld,
     deals: isOld && alreadyPaid ? markPaid(deals, settings.plans) : deals,
-    settings: withPlans ? saved : null,
+    // The box is about pay plans, so the look stays as it is.
+    settings: withPlans && saved ? { ...saved, theme: settings.theme } : null,
   });
 
   return (

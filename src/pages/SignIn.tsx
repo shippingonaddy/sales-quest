@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Field, FormError } from "../components/Fields";
+import { Background } from "../components/Background";
+import { Wordmark } from "../components/Wordmark";
 import { signIn } from "../lib/api-client";
+import { DEFAULT_THEME, getTheme } from "../lib/theme";
 
 export function SignIn({ onDone }: { onDone: () => void }): JSX.Element {
   const [passcode, setPasscode] = useState("");
@@ -24,8 +27,9 @@ export function SignIn({ onDone }: { onDone: () => void }): JSX.Element {
 
   return (
     <main className="gate">
-      <form className="stack" onSubmit={(event) => void submit(event)}>
-        <h1 className="wordmark">Sales Quest</h1>
+      <Background theme={getTheme(DEFAULT_THEME)} />
+      <form className="panel card stack" data-tone="link" onSubmit={(event) => void submit(event)}>
+        <Wordmark />
         <Field label="Passcode" type="password" autoComplete="current-password" required autoFocus value={passcode} onChange={setPasscode} />
         {error && <FormError>{error}</FormError>}
         <button type="submit" className="button solid wide" disabled={isSending}>Open</button>

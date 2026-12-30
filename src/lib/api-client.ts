@@ -2,7 +2,7 @@
 
 import { API_ENDPOINT } from "./constants";
 import type { Backup } from "./import-backup";
-import type { DealInput, Ledger, Settings } from "../types";
+import type { DealInput, Ledger, Settings, ThemeId } from "../types";
 
 const TIMEOUT_MS = 20_000;
 
@@ -45,6 +45,7 @@ export const saveDeals = (deals: DealInput[]): Promise<Ledger> => ledgerFrom(pos
 export const importBackup = ({ deals, settings }: Backup): Promise<Ledger> => ledgerFrom(post("import", { deals, settings }));
 export const deleteDeal = (id: string): Promise<Ledger> => ledgerFrom(post("delete_deal", { id }));
 export const saveSettings = (settings: Settings): Promise<Ledger> => ledgerFrom(post("save_settings", settings));
+export const saveTheme = (theme: ThemeId): Promise<Ledger> => ledgerFrom(post("save_theme", { theme }));
 export const deleteAll = (): Promise<Ledger> => ledgerFrom(post("delete_all"));
 export const signIn = async (passcode: string): Promise<void> => { await post("sign_in", { passcode }); };
 export const signOut = async (): Promise<void> => { await post("sign_out"); };

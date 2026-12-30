@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
-import { ApiError, deleteAll, deleteDeal, importBackup, saveDeals, saveSettings } from "../lib/api-client";
+import { ApiError, deleteAll, deleteDeal, importBackup, saveDeals, saveSettings, saveTheme } from "../lib/api-client";
 import type { Backup } from "../lib/import-backup";
-import type { DealInput, Ledger, Settings } from "../types";
+import type { DealInput, Ledger, Settings, ThemeId } from "../types";
 import { LEDGER_KEY } from "./useSalesQueries";
 
 function useLedgerMutation<T>(send: (input: T) => Promise<Ledger>): UseMutationResult<Ledger, Error, T> {
@@ -25,4 +25,5 @@ export const useSaveDeals = (): UseMutationResult<Ledger, Error, DealInput[]> =>
 export const useImport = (): UseMutationResult<Ledger, Error, Backup> => useLedgerMutation(importBackup);
 export const useDeleteDeal = (): UseMutationResult<Ledger, Error, string> => useLedgerMutation(deleteDeal);
 export const useSaveSettings = (): UseMutationResult<Ledger, Error, Settings> => useLedgerMutation(saveSettings);
+export const useSaveTheme = (): UseMutationResult<Ledger, Error, ThemeId> => useLedgerMutation(saveTheme);
 export const useDeleteAll = (): UseMutationResult<Ledger, Error, void> => useLedgerMutation(() => deleteAll());
